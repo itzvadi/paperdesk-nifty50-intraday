@@ -1,0 +1,150 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>paperdesk - F&amp;O paper trading</title>
+<style>
+:root{--bg:#f6f7f9;--card:#fff;--ink:#17202a;--mute:#66727f;--line:#e2e6ea;--up:#137a3a;--down:#c0262d;--warn:#8a5a00;--accent:#2a62c9}
+@media (prefers-color-scheme:dark){:root{--bg:#0f1318;--card:#171d24;--ink:#e8edf2;--mute:#95a1ad;--line:#29323c;--up:#4cc97a;--down:#ff7078;--warn:#e5b454;--accent:#78a8ff}}
+*{box-sizing:border-box}
+body{margin:0;background:var(--bg);color:var(--ink);font:14px/1.5 -apple-system,BlinkMacSystemFont,sans-serif;font-variant-numeric:tabular-nums}
+main{max-width:1100px;margin:0 auto;padding:16px}
+h1{font-size:18px;margin:0}h2{font-size:13px;text-transform:uppercase;letter-spacing:.06em;color:var(--mute);margin:22px 0 8px}
+header{display:flex;flex-wrap:wrap;gap:8px 16px;align-items:center;justify-content:space-between}
+.pill{border:1px solid var(--line);border-radius:99px;padding:2px 10px;font-size:12px}
+.grid{display:grid;grid-template-columns:repeat(auto-fit,minmax(150px,1fr));gap:10px;margin-top:12px}
+.card{background:var(--card);border:1px solid var(--line);border-radius:10px;padding:12px;overflow-x:auto}
+.k{color:var(--mute);font-size:12px}.v{font-size:20px;font-weight:600}
+.up{color:var(--up)}.down{color:var(--down)}.warn{color:var(--warn)}.mute{color:var(--mute)}
+table{width:100%;border-collapse:collapse}th,td{text-align:left;padding:6px 8px;border-bottom:1px solid var(--line);vertical-align:top;white-space:nowrap}
+td.wrap{white-space:normal;min-width:220px}th{color:var(--mute);font-weight:500;font-size:12px}
+svg{width:100%;height:120px;display:block}a{color:var(--accent)}
+.flow{display:flex;flex-wrap:wrap;gap:6px;align-items:stretch}
+.step{flex:1 1 140px;border:1px solid var(--line);border-top:3px solid var(--accent);border-radius:8px;padding:8px;font-size:12px}
+.step b{display:block;font-size:13px}.step.ai{border-top-color:var(--warn)}.step.rule{border-top-color:var(--down)}
+.step.learn{border-top-color:var(--up)}
+.entry{padding:8px 0;border-bottom:1px solid var(--line)}.entry:last-child{border:0}
+</style>
+</head>
+<body>
+<main>
+<header>
+  <div><h1>paperdesk <span class="mute">F&amp;O paper trading, no real money</span></h1><div class="k" id="clock"></div></div>
+  <div><span class="pill" id="status">loading</span></div>
+</header>
+<p class="k">Prices here are the ones the desk saw at its last cycle, not a tick feed. Live charts:
+<a href="https://www.tradingview.com/chart/?symbol=NSE%3ANIFTY" target="_blank" rel="noopener noreferrer">NIFTY</a> ·
+<a href="https://www.tradingview.com/chart/?symbol=NSE%3ABANKNIFTY" target="_blank" rel="noopener noreferrer">BANKNIFTY</a></p>
+<div class="grid" id="stats"></div>
+<h2>Pipeline: one cycle every 10 minutes</h2>
+<div class="card">
+<div class="flow">
+<div class="step"><b>1 · Kite connector</b>Quotes, option chain, candles (read only)</div>
+<div class="step"><b>2 · Capture hook</b>Copies prices straight to the database</div>
+<div class="step"><b>3 · Exits</b>Stop, target, square-off, expiry</div>
+<div class="step learn"><b>4 · Review</b>Every closed trade gets a lesson first</div>
+<div class="step ai"><b>5 · Claude</b>Reads state and lessons, proposes or skips</div>
+<div class="step rule"><b>6 · Risk engine</b>Checks rules, sizes lots, can refuse</div>
+<div class="step"><b>7 · Paper fill</b>Bid/ask, slippage, charges</div>
+<div class="step"><b>8 · Ledger</b>This dashboard and the report</div>
+</div>
+<div class="k">Lessons from step 4 feed step 5 of every later cycle. Nothing in this pipeline can place a real order.</div>
+</div>
+<h2>NIFTY at each decision</h2><div class="card" id="nifty"></div>
+<h2>Open positions</h2><div class="card" id="positions"></div>
+<h2>What Claude is thinking</h2><div class="card" id="decisions"></div>
+<h2>Net P&amp;L after charges</h2><div class="card" id="equity"></div>
+<h2>Trade history and lessons</h2><div class="card" id="closed"></div>
+</main>
+<script>
+// Text from the desk is only ever set with textContent, never parsed as HTML.
+const $ = id => document.getElementById(id);
+const el = (tag, text, cls) => { const e = document.createElement(tag); if (text != null) e.textContent = text; if (cls) e.className = cls; return e; };
+const rs = n => n == null ? "-" : (n < 0 ? "-₹" : "₹") + Math.abs(n).toLocaleString("en-IN", {maximumFractionDigits: 0});
+const num = n => n == null ? "-" : n.toLocaleString("en-IN", {maximumFractionDigits: 2});
+const tone = n => n > 0 ? "up" : n < 0 ? "down" : "";
+const hm = ts => ts ? ts.slice(5, 10) + " " + ts.slice(11, 16) : "-";
+const ago = s => s == null ? "never" : s < 90 ? s + "s ago" : s < 5400 ? Math.round(s / 60) + " min ago" : Math.round(s / 3600) + " h ago";
+
+function table(box, heads, rows, empty) {
+  box.replaceChildren();
+  if (!rows.length) return box.append(el("div", empty, "mute"));
+  const t = el("table"), h = el("tr");
+  heads.forEach(x => h.append(el("th", x)));
+  t.append(h);
+  rows.forEach(cells => {
+    const tr = el("tr");
+    cells.forEach(([text, cls]) => tr.append(el("td", text, cls)));
+    t.append(tr);
+  });
+  box.append(t);
+}
+
+function line(box, points, key, empty) {
+  box.replaceChildren();
+  if (points.length < 2) return box.append(el("div", empty, "mute"));
+  const ys = points.map(p => p[key]), lo = Math.min(...ys), hi = Math.max(...ys), span = hi - lo || 1;
+  const ns = "http://www.w3.org/2000/svg", svg = document.createElementNS(ns, "svg"), path = document.createElementNS(ns, "polyline");
+  svg.setAttribute("viewBox", "0 0 1000 120"); svg.setAttribute("preserveAspectRatio", "none");
+  path.setAttribute("points", ys.map((y, i) => `${i * 1000 / (ys.length - 1)},${112 - (y - lo) / span * 104}`).join(" "));
+  path.setAttribute("fill", "none"); path.setAttribute("stroke", "var(--accent)"); path.setAttribute("stroke-width", "2");
+  path.setAttribute("vector-effect", "non-scaling-stroke");
+  svg.append(path);
+  box.append(svg, el("div", `low ${num(lo)} · high ${num(hi)} · latest ${num(ys[ys.length - 1])}`, "k"));
+}
+
+function render(d) {
+  $("clock").textContent = `updated ${d.time.slice(11, 19)} IST · last decision ${ago(d.last_cycle_age_seconds)}`;
+  const late = d.last_cycle_age_seconds == null || d.last_cycle_age_seconds > 1500;
+  $("status").textContent = d.halted ? "HALTED: " + d.halted : late ? "no recent decision: loop stopped or market closed" : "decided in the last 25 min";
+  $("status").className = "pill " + (d.halted ? "down" : late ? "warn" : "up");
+  const r = d.report;
+  const cards = [["Day P&L", rs(d.day_pnl), tone(d.day_pnl)], ["Week P&L", rs(d.week_pnl), tone(d.week_pnl)],
+    ["Closed net", rs(r.net), tone(r.net)], ["Trades / win %", `${r.trades} / ${r.win_pct}`], ["Expectancy (R)", r.expectancy_r, tone(r.expectancy_r)],
+    ["Charges paid", rs(r.costs)], ["Max drawdown", rs(r.max_drawdown)], ["Virtual capital", rs(d.capital)]];
+  Object.entries(d.market).forEach(([k, v]) => cards.push([`${k.split(":")[1]} (${ago(v.age_seconds)})`, num(v.last)]));
+  $("stats").replaceChildren(...cards.map(([k, v, c]) => {
+    const card = el("div", null, "card");
+    card.append(el("div", k, "k"), el("div", v, "v " + (c || "")));
+    return card;
+  }));
+  $("stats").append(el("div", r.verdict, "k"));
+  line($("nifty"), d.nifty, "price", "Needs at least two cycles.");
+  line($("equity"), d.equity, "net", "Needs at least two closed trades.");
+  table($("positions"), ["#", "Contracts", "Qty", "Entry", "Last", "Stop", "Target", "Open P&L", "Price age", "Why / invalidation"],
+    d.positions.map(p => [[p.id], [p.symbols.join("  ")], [p.qty], [num(p.entry)], [num(p.last)], [num(p.stop)], [num(p.target)],
+      [rs(p.open_pnl), tone(p.open_pnl)], [ago(p.age_seconds), p.age_seconds > 900 ? "warn" : ""],
+      [`${p.setup}: ${p.rationale} | invalid if: ${p.invalidation}`, "wrap"]]), "No open positions.");
+  $("decisions").replaceChildren(...(d.decisions.length ? d.decisions.slice(0, 20).map(x => {
+    const box = el("div", null, "entry");
+    box.append(el("div", hm(x.ts) + (x.actions.length ? "" : " · no trade"), "k"), el("div", x.market_view));
+    x.actions.forEach(a => {
+      const res = a.result || {};
+      const what = [a.action, a.structure, a.symbol || a.buy, a.sell, a.position_id].filter(Boolean).join(" ");
+      box.append(el("div", `${what} → ${res.status}${res.reasons && res.reasons.length ? ": " + res.reasons.join("; ") : ""}`,
+        res.status === "rejected" ? "warn" : "up"));
+    });
+    return box;
+  }) : [el("div", "No decisions yet.", "mute")]));
+  table($("closed"), ["#", "Closed", "Setup", "Contracts", "Qty", "Entry", "Exit", "Charges", "Net", "R", "Why closed", "Lesson"],
+    d.closed.map(c => [[c.id], [hm(c.closed_at)], [c.setup], [c.symbols.join("  ")], [c.qty], [num(c.entry)], [num(c.exit)],
+      [rs(c.costs)], [rs(c.net), tone(c.net)], [(c.net / c.risk).toFixed(2), tone(c.net)], [c.exit_reason],
+      [c.lesson || "not reviewed yet", "wrap"]]), "No closed trades yet.");
+}
+
+async function tick() {
+  try {
+    const res = await fetch("/api", {cache: "no-store"});
+    if (!res.ok) throw new Error(await res.text());
+    render(await res.json());
+  } catch (e) {
+    $("status").textContent = "dashboard error: " + e.message;
+    $("status").className = "pill down";
+  }
+}
+tick();
+setInterval(tick, 5000);
+</script>
+</body>
+</html>

@@ -1,0 +1,94 @@
+"""Read-only dashboard on 127.0.0.1. It shows the desk; it cannot trade, halt or change anything."""
+import json
+from datetime import datetime
+from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
+from pathlib import Path
+
+PAGE = Path(__file__).with_name("dashboard.html")
+LOCAL_HOSTS = ("127.0.0.1", "localhost")
+
+
+def _age(now: datetime, ts: str) -> int:
+    return int((now - datetime.fromisoformat(ts)).total_seconds())
+
+
+def snapshot(desk) -> dict:
+    now = desk.now()
+    quotes = {r["symbol"]: json.loads(r["data"]) for r in desk.db.execute("SELECT * FROM quotes")}
+    positions = []
+    for p in desk._open_rows():
+        legs = json.loads(p["legs"])
+        row = {k: p[k] for k in ("id", "structure", "underlying", "setup", "horizon", "qty", "entry", "stop", "target",
+                                 "risk", "expiry", "rationale", "invalidation", "opened_at", "entry_costs")}
+        row["symbols"] = [f"{'+' if x['sign'] > 0 else '-'}{x['symbol'].split(':')[1]}" for x in legs]
+        known = [quotes.get(x["symbol"]) for x in legs]
+        if all(known):
+            for leg, q in zip(legs, known):
+                leg["exit"] = q["bid"] if leg["sign"] > 0 else q["ask"]  # last seen; may be old
+            row["last"] = desk._value(legs, "exit")
+            row["open_pnl"] = round(desk._gross(legs, p["qty"]) - p["entry_costs"], 2)
+            row["age_seconds"] = max(_age(now, q["ts"]) for q in known)
+        else:
+            row["last"] = row["open_pnl"] = row["age_seconds"] = None
+        positions.append(row)
+
+    closed = [dict(r) for r in desk.db.execute(
+        "SELECT p.id, p.structure, p.underlying, p.setup, p.qty, p.entry, p.exit, p.costs, p.net, p.risk, p.exit_reason,"
+        " p.opened_at, p.closed_at, p.legs, r.outcome, r.lesson FROM positions p LEFT JOIN reviews r"
+        " ON r.position_id=p.id WHERE p.status='closed' ORDER BY p.closed_at, p.id")]
+    equity, total = [], 0.0
+    for c in closed:
+        c["symbols"] = [x["symbol"].split(":")[1] for x in json.loads(c.pop("legs"))]
+        total = round(total + c["net"], 2)
+        equity.append({"ts": c["closed_at"], "net": total})
+
+    rows = desk.db.execute("SELECT * FROM decisions ORDER BY ts DESC LIMIT 100").fetchall()
+    decisions, nifty = [], []
+    for r in rows:
+        payload, results = json.loads(r["payload"]), json.loads(r["results"])
+        spot = json.loads(r["quotes"]).get("NSE:NIFTY 50")
+        decisions.append({"cycle_id": r["cycle_id"], "ts": r["ts"], "market_view": payload["market_view"],
+                          "actions": [{**d, "result": res} for d, res in zip(payload["decisions"], results)]})
+        if spot:
+            nifty.append({"ts": r["ts"], "price": spot["last"]})
+
+    halt = desk.dir / "HALT"
+    report = desk.report()
+    day, week = desk._pnl()
+    market = {name: {"last": q["last"], "age_seconds": _age(now, q["ts"])}
+              for name, q in quotes.items() if name.startswith("NSE:")}
+    return {"time": now.isoformat(timespec="seconds"), "capital": desk.cfg["account"]["capital"],
+            "halted": halt.read_text() if halt.exists() else None, "day_pnl": round(day, 2), "week_pnl": round(week, 2),
+            "market": market, "positions": positions, "closed": closed[::-1], "equity": equity, "report": report,
+            "decisions": decisions, "nifty": nifty[::-1],
+            "last_cycle_age_seconds": _age(now, rows[0]["ts"]) if rows else None}
+
+
+def make_server(open_desk, port: int = 8600) -> ThreadingHTTPServer:
+    class Handler(BaseHTTPRequestHandler):
+        def _send(self, code, body: bytes, kind="text/plain"):
+            self.send_response(code)
+            self.send_header("Content-Type", f"{kind}; charset=utf-8")
+            self.send_header("Content-Length", str(len(body)))
+            self.send_header("Cache-Control", "no-store")
+            self.send_header("Content-Security-Policy",
+                             "default-src 'self'; style-src 'unsafe-inline'; script-src 'unsafe-inline'")
+            self.end_headers()
+            self.wfile.write(body)
+
+        def do_GET(self):  # noqa: N802
+            if (self.headers.get("Host") or "").split(":")[0] not in LOCAL_HOSTS:
+                return self._send(403, b"forbidden host")  # blocks DNS rebinding
+            if self.path == "/":
+                return self._send(200, PAGE.read_bytes(), "text/html")
+            if self.path == "/api":
+                try:
+                    return self._send(200, json.dumps(snapshot(open_desk())).encode(), "application/json")
+                except Exception as e:  # noqa: BLE001 - show the failure, never an empty desk
+                    return self._send(500, f"{type(e).__name__}: {e}".encode())
+            return self._send(404, b"not found")
+
+        def log_message(self, *args):
+            pass
+
+    return ThreadingHTTPServer(("127.0.0.1", port), Handler)
