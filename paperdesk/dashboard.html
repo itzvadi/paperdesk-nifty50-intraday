@@ -433,12 +433,12 @@ function tradeCard(p) {
   return el("div", {class: "trade", "data-trade": p.id},
     el("div", {class: "row"}, el("div", {}, el("b", {style: "font-size:18px;margin-right:10px", text: p.trade.name}), badges(p.trade)),
       el("button", {class: "small", style: "color:var(--cobalt)", text: "Why this trade", onclick: details})),
-    el("div", {class: "facts"}, fact("Open P&L (Kite price)", rs(p.open_pnl), tone(p.open_pnl)), fact("Quantity", num(p.qty)), fact(eq ? "Entry" : "Net entry", num(p.entry)),
+    el("div", {class: "facts"}, fact("Open P&L (Kite price)", rs(p.open_pnl), tone(p.open_pnl)), fact("Quantity", num(p.qty)), fact(p.symbols.length === 1 ? "Entry" : "Net entry", num(p.entry)),
       fact(eq ? "Stop" : "Stop level", num(p.stop), "down"), fact(eq ? "Target" : "Target level", num(p.target), "up"), fact("At risk", rs(p.risk)), fact("Price checked", ago(p.age_seconds))),
     el("div", {style: "margin-top:10px"}, signals(p)),
     tradeChart(p),
     el("div", {class: "key"}, el("span", {}, el("i", {style: "border-color:var(--level)"}), "VWAP"), el("span", {}, el("i", {style: "border-color:var(--cobalt)"}), "20 EMA"),
-      el("span", {text: eq ? "Chart: Yahoo, every 10 seconds. Stops are checked on Kite prices about every 10 minutes." : "Index chart. Option stop and target are premium levels, shown above."})),
+      el("span", {text: eq ? "Chart: Yahoo, every 10 seconds. Stops are checked on Kite prices about every 10 minutes." : "Index chart for context. This trade's stop and target are on the contract itself, shown above."})),
     el("div", {class: "small", style: "margin-top:6px", text: "Invalid if: " + p.invalidation}));
 }
 const openTrades = () => data.positions.map(tradeCard);
