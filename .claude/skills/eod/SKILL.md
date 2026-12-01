@@ -9,3 +9,6 @@ description: End-of-day review of the F&O paper desk - results, mistakes, lesson
    blocked, and the `verdict` line from `report` verbatim. Under 30 trades, claim no edge either way.
 4. Promote a lesson into `journal/playbook.md` only if 3 or more separate trades support it; cite their ids.
 5. Say plainly if the evidence points to stopping.
+
+**Live-feed watch.** Check today's exits and watched levels for anything the 10-minute gap cost (see
+`journal/live-data-watch.md`); add a row only for a real case, then say how many rows there are so far.
