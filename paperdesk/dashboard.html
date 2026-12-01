@@ -3,7 +3,7 @@
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width,initial-scale=1">
-<title>paperdesk - F&amp;O paper trading</title>
+<title>SV Investments and Trading</title>
 <style>
 /* Design plan
    Subject: an intraday options desk watched by its owner. Job: is it alive, what is it waiting for, is it making money.
@@ -89,13 +89,24 @@ dt{font-size:12px;color:var(--mute);margin-top:14px}dd{margin:0;overflow-wrap:an
 @media (max-width:860px){.tape,.cols{grid-template-columns:1fr}.wait{border-left:0;border-top:1px solid var(--rule)}.plot{height:260px;margin-right:62px}
 .quotes .lead .fig{font-size:38px}.quotes .day{margin-left:0;text-align:left}}
 @media (prefers-reduced-motion:no-preference){dialog[open]{animation:in .18s ease-out}@keyframes in{from{transform:translateX(24px)}}.meter i{transition:width .3s}}
+.chartbar{display:flex;flex-wrap:wrap;gap:8px 18px;justify-content:space-between;align-items:center;margin-bottom:8px}
+.chartbar select{background:var(--sheet);border:1px solid var(--rule);border-radius:6px;padding:5px 9px}
+.tabs{display:flex;gap:4px;margin:22px 0 16px;border-bottom:1px solid var(--rule)}
+.tabs button{padding:7px 14px;color:var(--mute)}.tabs button[aria-pressed=true]{color:var(--ink);font-weight:600;box-shadow:inset 0 -2px 0 var(--cobalt)}
+.arch{overflow-x:auto;background:var(--sheet);border:1px solid var(--rule);border-radius:10px;padding:10px}
+.arch svg{display:block;width:100%;min-width:880px;height:auto}
+.node{cursor:pointer}.node rect{fill:var(--sheet);stroke:var(--cobalt);stroke-width:1.5}.node.planned rect{stroke:var(--mute);stroke-dasharray:5 4}
+.node.you rect{stroke:var(--level);stroke-width:2.5}.node[aria-pressed=true] rect{fill:var(--wash)}
+.node text{fill:var(--ink);font:600 13px var(--words)}.node text.sub{fill:var(--mute);font:11px var(--words)}
+.edge{fill:none;stroke:var(--mute);stroke-width:1.3}.elabel{fill:var(--mute);font:11px var(--words)}
+.zone{fill:none;stroke:var(--rule);stroke-width:1}
 </style>
 <link rel="icon" href="data:,">
 </head>
 <body>
 <header>
   <div class="wrap bar" style="padding-bottom:10px">
-    <div class="brand">paperdesk</div>
+    <div class="brand">SV Investments and Trading</div>
     <nav id="nav" aria-label="Views"></nav>
     <div class="controls">
       <span id="status" class="mute">connecting</span>
@@ -135,8 +146,8 @@ const ago = s => s == null ? "never" : s < 90 ? s + "s ago" : s < 5400 ? Math.ro
 const store = {get: k => { try { return localStorage.getItem(k); } catch { return null; } }, set: (k, v) => { try { localStorage.setItem(k, v); } catch {} }};
 
 const VIEWS = [["overview", "Today"], ["positions", "Positions"], ["history", "History"], ["decisions", "Decisions"], ["pipeline", "Pipeline"]];
-const ui = {view: "overview", q: "", setup: "all", result: "all", kind: "all", sort: ["closed_at", -1], step: 0, paused: false};
-let data = null, signature = "", renderedAt = 0, lastCycle = null;
+const ui = {chartDay: "", tab: "trades", date: "all", arch: "paper", node: "claude", view: "overview", q: "", setup: "all", result: "all", kind: "all", sort: ["closed_at", -1], step: 0, paused: false};
+let data = null, signature = "", renderedAt = 0, lastCycle = null, live = null, past = null;
 
 function go(view) { location.hash = view; }
 function nav() {
@@ -197,10 +208,17 @@ function decisionItem(d) {
 
 const hhmm = ts => ts.slice(11, 16);
 
+// The chart prefers the free live feed. Fills and decisions never use it.
+function chartData() {
+  if (ui.chartDay && past) return {bars: past.candles, levels: [], last: past.candles.at(-1)?.close, isToday: false};
+  const bars = live && live.candles.length ? live.candles : data.candles;
+  const spot = data.market["NSE:NIFTY 50"];
+  return {bars, levels: data.levels, last: live?.price ?? spot?.last ?? bars.at(-1)?.close, isToday: true};
+}
+
 function tape() {
-  const bars = data.candles, levels = data.levels;
-  if (!bars.length) return el("div", {class: "plot"}, empty("The chart fills in when the next cycle fetches candles."));
-  const spot = data.market["NSE:NIFTY 50"], last = spot ? spot.last : bars.at(-1).close;
+  const {bars, levels, last} = chartData();
+  if (!bars.length) return el("div", {class: "plot"}, empty("No candles yet. They appear when the market data arrives."));
   const all = [...bars.flatMap(b => [b.high, b.low]), ...levels.map(l => l.price), last];
   const lo = Math.min(...all), hi = Math.max(...all), pad = (hi - lo) * .06 || 1;
   const SLOTS = Math.max(75, bars.length);  // a full session is 75 five-minute bars, so the day fills left to right
@@ -247,7 +265,7 @@ function tape() {
 }
 
 function waiting() {
-  const spot = data.market["NSE:NIFTY 50"];
+  const spot = live?.price != null ? {last: live.price} : data.market["NSE:NIFTY 50"];
   const rows = [...data.levels].sort((a, b) => b.price - a.price).map(l => {
     const gap = spot ? l.price - spot.last : null;
     return el("div", {class: "waitrow"}, el("div", {class: "row"}, el("span", {class: "fig", style: "font-size:22px;color:var(--level-ink)", text: num(l.price)}),
@@ -260,12 +278,48 @@ function waiting() {
       el("b", {text: `Position ${p.id}`}), el("b", {class: tone(p.open_pnl), text: rs(p.open_pnl)})), el("div", {class: "small mute", text: p.symbols.join("  ")}))));
 }
 
+function chartNote() {
+  if (ui.chartDay) return `NIFTY ${ui.chartDay}, 5-minute candles. Source: Yahoo (unofficial).`;
+  if (!live || !live.candles.length) return "Live feed unavailable. Showing Kite candles from the last cycle.";
+  const t = live.candles.at(-1).ts.slice(11, 16);
+  return live.error ? `Live feed failing, last good candle ${t}.` : `Live: refreshes every 10 seconds, latest candle ${t}. Chart source is Yahoo; fills use Kite only.`;
+}
+async function pickDay(day) {
+  ui.chartDay = day; past = null;
+  if (day) { try { past = await (await fetch("/history?day=" + encodeURIComponent(day), {cache: "no-store"})).json(); } catch { ui.chartDay = ""; } }
+  render();
+}
+let pastDays = [];
+function chartBar() {
+  const today = data.time.slice(0, 10);
+  const picker = select("chartDay", "Chart day", ui.chartDay, [["", "Today, live"], ...pastDays.filter(d => d !== today).map(d => [d, d])], pickDay);
+  return el("div", {class: "chartbar"}, picker, el("span", {class: "small mute", id: "chartnote", text: chartNote()}));
+}
+const liveSpot = () => live?.price != null ? {last: live.price} : data.market["NSE:NIFTY 50"];
+const liveChange = () => live?.price != null && live.previous_close ? Math.round((live.price / live.previous_close - 1) * 10000) / 100 : data.nifty_change_pct;
+
+function paintLive() {  // redraw only the chart parts so the rest of the page does not jump
+  if (ui.view !== "overview" || ui.chartDay || !$("tape") || $("tape").matches(":hover")) return;
+  $("tape").replaceChildren(tape(), waiting());
+  $("chartnote").textContent = chartNote();
+  const spot = liveSpot(), chg = liveChange();
+  if (spot) $("niftyfig").textContent = num(spot.last);
+  if (chg != null && $("niftychg")) { $("niftychg").textContent = `${chg > 0 ? "+" : ""}${chg}% today`; $("niftychg").className = tone(chg); }
+}
+async function liveTick() {
+  if (ui.paused) return;
+  try { live = await (await fetch("/live", {cache: "no-store"})).json(); } catch { return; }
+  if (data) paintLive();
+}
+async function loadDays() { try { pastDays = (await (await fetch("/history", {cache: "no-store"})).json()).days; } catch {} }
+
 function overview() {
-  const r = data.report, spot = data.market["NSE:NIFTY 50"], chg = data.nifty_change_pct;
+  const r = data.report, spot = liveSpot(), chg = liveChange();
   const quote = (label, q, extra) => el("div", {class: extra || ""}, el("span", {class: "small mute", text: label}),
     el("span", {class: "fig", text: q ? num(q.last) : "-"}));
   const lead = quote("NIFTY 50", spot, "lead");
-  if (chg != null) lead.append(el("span", {class: tone(chg), text: `${chg > 0 ? "+" : ""}${chg}% today`}));
+  lead.querySelector(".fig").id = "niftyfig";
+  if (chg != null) lead.append(el("span", {id: "niftychg", class: tone(chg), text: `${chg > 0 ? "+" : ""}${chg}% today`}));
   const results = data.closed.slice().reverse().slice(-data.min_sample);
   const meters = data.limits.map(l => {
     const f = l.unit === "rs" ? rs : num, share = Math.min(100, l.used / l.limit * 100);
@@ -276,7 +330,7 @@ function overview() {
   return [
     el("div", {class: "quotes"}, lead, quote("Bank Nifty", data.market["NSE:NIFTY BANK"]), quote("India VIX", data.market["NSE:INDIA VIX"]),
       el("div", {class: "day"}, el("span", {class: "small mute", text: "Day P&L after charges"}), el("span", {class: "fig " + tone(data.day_pnl), style: "font-size:36px", text: rs(data.day_pnl)}))),
-    el("div", {class: "tape"}, tape(), waiting()),
+    chartBar(), el("div", {class: "tape", id: "tape"}, tape(), waiting()),
     el("div", {class: "cols"},
       el("div", {}, el("h2", {text: "Decisions"}), data.decisions.length ? el("div", {class: "timeline"}, ...data.decisions.slice(0, 6).map(decisionItem)) : empty("No decisions yet.")),
       el("div", {}, el("h2", {text: "Is there an edge?"}),
@@ -285,7 +339,7 @@ function overview() {
         el("div", {class: "small mute", text: r.verdict}),
         el("div", {class: "stats"}, stat("Closed net", rs(r.net), tone(r.net)), stat("Expectancy", r.expectancy_r + " R", tone(r.expectancy_r)),
           stat("Win rate", r.win_pct + "%"), stat("Charges", rs(r.costs)), stat("Drawdown", rs(r.max_drawdown))),
-        el("h2", {text: "Risk used"}), ...meters, el("div", {class: "small mute", text: `Virtual capital ${rs(data.capital)}`})))
+        el("h2", {text: "Risk used"}), ...meters, el("div", {class: "small mute", text: `Virtual capital ${rs(data.capital)}. Checks the market about every 10 minutes; trades only on a setup, at most 6 new entries a day.`})))
   ];
 }
 
@@ -342,46 +396,128 @@ function search(placeholder, onchange) {
   return i;
 }
 
+function tabs(key, options) {
+  return el("div", {class: "tabs"}, ...options.map(([v, label]) => el("button", {"aria-pressed": ui[key] === v ? "true" : "false", text: label, onclick: () => { ui[key] = v; render(); }})));
+}
+function dayTable() {
+  if (!data.days.length) return empty("No days recorded yet.");
+  const open = d => { ui.date = d.date; go("decisions"); };
+  return el("div", {class: "scroll"}, el("table", {},
+    el("thead", {}, el("tr", {}, ...["Date", "Cycles", "Entries", "Rejected", "Closed", "Wins", "Charges", "Net"].map(t => el("th", {text: t})))),
+    el("tbody", {}, ...data.days.map(d => el("tr", {tabindex: "0", title: "Show this day's decisions", onclick: () => open(d)},
+      el("td", {text: d.date}), el("td", {text: d.cycles}), el("td", {text: d.entries}), el("td", {text: d.rejected}), el("td", {text: d.closed}),
+      el("td", {text: d.wins}), el("td", {text: rs(d.costs)}), el("td", {class: tone(d.net), text: rs(d.net)}))))));
+}
 function history_() {
   const setups = Object.entries(data.report.by_setup), max = Math.max(1, ...setups.map(([, s]) => Math.abs(s.net)));
   const bars = setups.map(([name, s]) => el("div", {class: "hbar"}, el("span", {text: `${name} (${s.trades})`}),
     el("span", {}, el("div", {style: `width:${Math.abs(s.net) / max * 100}%;background:var(--${s.net >= 0 ? "up" : "down"})`})), el("span", {class: tone(s.net), text: rs(s.net)})));
-  return [
-    el("div", {class: "cols"}, panel("Cumulative net after charges", lineChart(data.equity, "net", rs, "Needs at least two closed trades.")),
-      panel("Net by setup", ...(bars.length ? bars : [empty("No closed trades yet.")]))),
-    el("div", {class: "filters"}, search("Search setup, contract, lesson", paintHistory),
+  const head = tabs("tab", [["trades", `Trades (${data.closed.length})`], ["days", `By day (${data.days.length})`], ["lessons", "Lessons"], ["performance", "Performance"]]);
+  if (ui.tab === "days") return [head, dayTable()];
+  if (ui.tab === "performance") return [head, el("div", {class: "cols"}, panel("Cumulative net after charges", lineChart(data.equity, "net", rs, "Needs at least two closed trades.")),
+    panel("Net by setup", ...(bars.length ? bars : [empty("No closed trades yet.")])))];
+  if (ui.tab === "lessons") {
+    const rows = data.closed.filter(c => c.lesson);
+    return [head, ...(rows.length ? rows.map(c => el("div", {class: "position"}, el("div", {class: "row"}, el("b", {text: `Trade ${c.id}: ${c.setup}`}), el("b", {class: tone(c.net), text: rs(c.net)})),
+      el("div", {text: c.lesson}), el("div", {class: "small mute", text: c.outcome}))) : [empty("No lessons yet. One is written after every closed trade.")])];
+  }
+  return [head, el("div", {class: "filters"}, search("Search setup, contract, lesson", paintHistory),
       select("setup", "Setup", ui.setup, [["all", "All setups"], ...setups.map(([s]) => [s, s])], v => { ui.setup = v; paintHistory(); }),
       select("result", "Result", ui.result, [["all", "Wins and losses"], ["win", "Wins"], ["loss", "Losses"]], v => { ui.result = v; paintHistory(); })),
-    el("div", {id: "rows"}, historyTable())
-  ];
+    el("div", {id: "rows"}, historyTable())];
 }
 
 function decisionList() {
   const q = ui.q.toLowerCase();
-  const rows = data.decisions.filter(d => (ui.kind === "all" || kindOf(d) === ui.kind) && (!q || (d.market_view + d.actions.map(actionText).join(" ")).toLowerCase().includes(q)));
+  const rows = data.decisions.filter(d => (ui.kind === "all" || kindOf(d) === ui.kind) && (ui.date === "all" || d.ts.startsWith(ui.date)) && (!q || (d.market_view + d.actions.map(actionText).join(" ")).toLowerCase().includes(q)));
   return rows.length ? rows.map(decisionItem) : [empty("No decision matches.")];
 }
 const paintDecisions = () => { const box = $("rows"); if (box) box.replaceChildren(...decisionList()); };
 function decisions() {
   return [el("div", {class: "filters page"}, search("Search Claude's reasoning", paintDecisions),
+    select("date", "Date", ui.date, [["all", "All days"], ...data.days.map(d => [d.date, d.date])], v => { ui.date = v; paintDecisions(); }),
     select("kind", "Type", ui.kind, [["all", "All decisions"], ["traded", "Traded"], ["rejected", "Rejected by risk engine"], ["none", "No trade"]], v => { ui.kind = v; paintDecisions(); })),
     el("div", {id: "rows", class: "timeline"}, ...decisionList())];
 }
 
-const STEPS = [
-  ["Kite connector", "Market data only", "Quotes, option chains and candles come from the free hosted Kite connector. Order, GTT and portfolio tools are blocked for this project."],
-  ["Capture hook", "No retyped prices", "A hook copies every connector reply straight into the desk database. Claude never types a price."],
-  ["Exits", "Stop, target, time", "Each cycle applies stops, targets, square-off and expiry to open positions. A stale quote means no fill."],
-  ["Review", "Learn first", "Every closed trade needs an outcome and a lesson before any new entry is allowed."],
-  ["Claude", "Proposes or skips", "Reads the state, the playbook and past lessons, then submits a structured proposal or a reasoned no-trade."],
-  ["Risk engine", "Can refuse", "Deterministic code checks limits and liquidity, sizes the lots, and rejects anything outside the rules."],
-  ["Paper fill", "Costs included", "Buys fill at the ask and sells at the bid, with slippage and Zerodha charges."],
-  ["Ledger", "This portal", "Positions, decisions, trades and lessons are stored locally and shown here, read only."]];
+const BUILT = "Running now.", PLAN = "Planned. Not built.";
+// [id, x, y, title, subtitle, detail, extra class]
+const ARCH = {
+  paper: {
+    note: "What runs today. Real money cannot move: there is no order code and the Kite order tools are blocked.",
+    zones: [[8, 8, 1084, 112, "Data in"], [8, 138, 1084, 232, "One cycle, about every 10 minutes, inside a Claude Code session"], [8, 388, 1084, 104, "Out"]],
+    nodes: [
+      ["kite", 30, 40, "Kite connector", "quotes, chains, candles", "Free hosted Kite connector, read only here."],
+      ["hook", 250, 40, "Capture hook", "stores every reply", "Writes replies straight to the ledger so no price is retyped by a model."],
+      ["yahoo", 890, 40, "Yahoo feed", "chart only, 10 s", "Unofficial. Drawn on the dashboard chart and never stored, so it cannot affect a fill or decision."],
+      ["db", 470, 40, "SQLite ledger", "quotes, trades, lessons", "One local file holding quotes, positions, decisions and lessons."],
+      ["exits", 30, 180, "Exits", "stop, target, square-off", "Applied each cycle. A stale quote means no fill."],
+      ["review", 250, 180, "Review", "lesson before next entry", "Every closed trade needs an outcome and lesson before new entries are allowed."],
+      ["claude", 470, 180, "Claude analyst", "proposes or skips", "Reads state, playbook and lessons. Sends structured JSON. Never picks quantity."],
+      ["schema", 690, 180, "Schema check", "rejects bad JSON", "A proposal without the required fields, such as a stop, is refused."],
+      ["risk", 890, 180, "Risk engine", "limits, sizing, veto", "Deterministic code: per-trade risk, open risk, daily and weekly loss, liquidity, expiry, halt."],
+      ["fill", 890, 290, "Paper fill", "bid/ask, slippage, costs", "Buys at the ask, sells at the bid, adds slippage and Zerodha charges."],
+      ["lessons", 250, 290, "Playbook", "rules from 3+ trades", "journal/playbook.md and journal/lessons.md, read before each decision."],
+      ["dash", 470, 410, "This dashboard", "read only, this Mac", "Served on 127.0.0.1. It cannot trade."],
+      ["you", 690, 410, "You", "watch, halt", "Halt new entries with: .venv/bin/paperdesk halt", "you"]],
+    edges: [["M210 70H250"], ["M430 70H470"], ["M560 100V130H120V180"], ["M210 210H250"], ["M430 210H470"], ["M650 210H690"], ["M870 210H890"], ["M980 240V290"],
+      ["M340 240V290"], ["M430 320H560V240"], ["M890 320H600V410"], ["M1070 70H1086V484H560V470", "chart only"], ["M690 440H650"]]},
+  production: {
+    note: "How a live version would run. Dashed boxes are not built. You approve every order; Claude never gets order authority.",
+    zones: [[8, 8, 1084, 112, "Data in"], [8, 138, 1084, 232, "Always-on services on the Mac"], [8, 388, 1084, 104, "Control and oversight"]],
+    nodes: [
+      ["ws", 30, 40, "Kite Connect feed", "WebSocket ticks", "Paid plan, 500 rupees a month. Real ticks for stops and charts.", "planned"],
+      ["feedsvc", 250, 40, "Feed service", "auto-restart, heartbeat", "A launchd service. If the heartbeat goes stale, no new entries.", "planned"],
+      ["db", 470, 40, "Ledger + audit log", "backed up daily", "Same ledger as paper, plus backups and a replayable record of every decision.", "planned"],
+      ["stops", 30, 180, "Stop monitor", "every tick, no AI", "Deterministic. Protective stops also rest at the broker so they survive an outage.", "planned"],
+      ["claude", 250, 180, "Claude analyst", "proposals only", "Same analyst as paper. It can only propose.", "planned"],
+      ["risk", 470, 180, "Risk engine", "same code as paper", "The existing engine, with tighter real-money limits.", "planned"],
+      ["approve", 690, 180, "Phone approval", "you tap yes or no", "Every order waits for you. Approvals expire.", "you"],
+      ["exec", 890, 180, "Execution", "paper or Kite broker", "One interface, two brokers. Live needs an explicit flag and a passing track record.", "planned"],
+      ["zerodha", 890, 290, "Zerodha", "static IP required", "API orders must come from a registered static IP.", "planned"],
+      ["recon", 690, 290, "Reconciliation", "broker vs ledger", "Any mismatch halts trading and alerts you.", "planned"],
+      ["obs", 250, 410, "Grafana LGTM", "OTel, phone alerts", "Stale data, expired login, halt, loss limit, mismatch.", "planned"],
+      ["kill", 690, 410, "Kill switch", "block and flatten", "One command from the phone.", "planned"]],
+    edges: [["M210 70H250"], ["M430 70H470"], ["M300 100V140H120V180", "ticks"], ["M560 100V160H340V180"], ["M430 210H470"], ["M650 210H690"], ["M870 210H890"],
+      ["M980 240V290"], ["M890 320H870"], ["M690 320H665V125H640V100", "positions"], ["M120 240V440H250", "metrics"], ["M870 440H1086V210H1070", "block"]]}
+};
+const PRODUCTION_NEEDS = [
+  "A track record first: at least 30 closed paper trades with positive results after charges.",
+  "A static IP registered with Zerodha for API orders (Zerodha support, in force since 1 April 2026).",
+  "Press reports say an NSE circular of 20 November 2026 limits static IP access to retail traders who code their own system. I have not read the circular itself; confirm with Zerodha.",
+  "Kite Connect (500 rupees a month), a daily manual Zerodha login, and market orders with price protection.",
+  "Margin rules: the 15% futures margin used on paper is an approximation."];
+
+function diagram(arch) {
+  const W = 180, H = 60;
+  const root = svg("svg", {viewBox: "0 0 1100 500", role: "group", "aria-label": "Architecture diagram"});
+  const marker = svg("marker", {id: "arrow", viewBox: "0 0 10 10", refX: 9, refY: 5, markerWidth: 7, markerHeight: 7, orient: "auto"});
+  marker.append(svg("path", {d: "M0 0L10 5L0 10z", fill: "var(--mute)"}));
+  const defs = svg("defs", {}); defs.append(marker); root.append(defs);
+  const text = (x, y, value, cls) => { const t = svg("text", {x, y, class: cls || ""}); t.textContent = value; return t; };
+  for (const [x, y, w, h, label] of arch.zones) root.append(svg("rect", {x, y, width: w, height: h, rx: 8, class: "zone"}), text(x + 12, y + 18, label, "elabel"));
+  for (const [d, label] of arch.edges) {
+    root.append(svg("path", {d, class: "edge", "marker-end": "url(#arrow)"}));
+    if (label) {
+      const [x, y] = d.slice(1).split(/[HV]/)[0].split(" ").map(Number);
+      root.append(text(Math.min(x + 6, 1010), y > 300 ? y + 16 : y < 90 ? y + 52 : y + 16, label, "elabel"));
+    }
+  }
+  for (const [id, x, y, title, sub, , cls] of arch.nodes) {
+    const g = svg("g", {class: "node " + (cls || ""), tabindex: 0, role: "button", "aria-pressed": ui.node === id ? "true" : "false", "aria-label": `${title}: ${sub}`});
+    g.append(svg("rect", {x, y, width: W, height: H, rx: 8}), text(x + 12, y + 25, title), text(x + 12, y + 44, sub, "sub"));
+    g.onclick = () => { ui.node = id; render(); };
+    g.onkeydown = e => { if (e.key === "Enter") g.onclick(); };
+    root.append(g);
+  }
+  return el("div", {class: "arch"}, root);
+}
 function pipeline() {
-  return [el("div", {class: "page"}, el("ol", {class: "flow"}, ...STEPS.map(([name, short], i) => el("li", {}, el("button", {"aria-pressed": ui.step === i ? "true" : "false", onclick: () => { ui.step = i; render(); }},
-      el("b", {text: `${i + 1}. ${name}`}), el("span", {class: "small mute", text: short}))))),
-    panel(STEPS[ui.step][0], el("p", {text: STEPS[ui.step][2]})),
-    el("p", {class: "small mute", text: "One cycle runs about every 10 minutes. Lessons from step 4 feed step 5 of later cycles. Nothing here can place a real order."}))];
+  const arch = ARCH[ui.arch], node = arch.nodes.find(n => n[0] === ui.node) || arch.nodes[0];
+  return [tabs("arch", [["paper", "Paper trading, running now"], ["production", "Production, planned"]]), el("p", {text: arch.note}), diagram(arch),
+    panel(node[3], el("p", {text: node[5]}), el("p", {class: "small mute", text: ui.arch === "paper" ? BUILT : PLAN})),
+    ui.arch === "production" ? panel("What has to be true before going live", el("ul", {}, ...PRODUCTION_NEEDS.map(t => el("li", {text: t})))) :
+      panel("How often it trades", el("p", {text: "It checks the market about every 10 minutes, roughly 35 times a day. It trades only when a setup triggers, with at most 6 new entries a day, 4 open positions and no new entries after 14:45. Many days may have no trade."}))];
 }
 
 const RENDER = {overview, positions, history: history_, decisions, pipeline};
@@ -432,6 +568,9 @@ function route() {
 $("pause").onclick = () => { ui.paused = !ui.paused; $("pause").setAttribute("aria-pressed", ui.paused); $("pause").textContent = ui.paused ? "Resume" : "Pause"; tick(); };
 function theme(t) { document.documentElement.dataset.theme = t; store.set("theme", t); }
 $("theme").onclick = () => theme(document.documentElement.dataset.theme === "dark" ? "light" : "dark");
+loadDays().then(() => data && render());
+liveTick();
+setInterval(liveTick, 10000);
 theme(store.get("theme") || (matchMedia("(prefers-color-scheme: dark)").matches ? "dark" : "light"));
 addEventListener("hashchange", route);
 route();

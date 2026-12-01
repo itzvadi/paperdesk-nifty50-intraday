@@ -87,3 +87,36 @@ def test_hook_passes_the_request_so_candles_are_stored(tmp_path):
     p = subprocess.run([sys.executable, str(ROOT / ".claude/hooks/capture_market.py")], input=json.dumps(event), check=False,
                        text=True, capture_output=True, env={**os.environ, "PAPERDESK_DATA": str(tmp_path)})
     assert "1 candles" in p.stdout, p.stdout + p.stderr
+
+
+def test_snapshot_has_full_history_by_day(desk, feed, clock):
+    lose_once(desk, feed, "c1")
+    desk.review(1, "o", "l")
+    clock.now = clock.now.replace(day=2)
+    for i in range(120):
+        submit(desk, cycle=f"n{i}")
+    s = web.snapshot(desk)
+    assert len(s["decisions"]) == 121
+    assert [d["date"] for d in s["days"]] == ["2026-12-02", "2026-12-01"]
+    first = s["days"][1]
+    assert (first["cycles"], first["entries"], first["closed"]) == (1, 1, 1) and first["net"] < 0
+    assert s["days"][0]["net"] == 0 and s["days"][0]["cycles"] == 120
+
+
+def test_server_serves_candles_from_the_feed_without_storing_them(desk):
+    from paperdesk import feed as feed_module
+    from tests.test_feed import reply
+
+    f = feed_module.Feed(lambda url: reply((9, 15, 10, 12, 9, 11)))
+    server = web.make_server(lambda: desk.__class__(desk.dir, desk.cfg, desk.now), port=0, feed=f)
+    threading.Thread(target=server.serve_forever, daemon=True).start()
+    url = f"http://127.0.0.1:{server.server_address[1]}"
+    try:
+        assert json.load(urllib.request.urlopen(url + "/live"))["candles"][0]["close"] == 11
+        hist = json.load(urllib.request.urlopen(url + "/history?day=2026-12-01"))
+        assert hist["days"] == ["2026-12-01"] and len(hist["candles"]) == 1
+    finally:
+        server.shutdown()
+        server.server_close()
+    assert desk.db.execute("SELECT COUNT(*) FROM quotes").fetchone()[0] == 0
+    assert desk.db.execute("SELECT COUNT(*) FROM candles").fetchone()[0] == 0

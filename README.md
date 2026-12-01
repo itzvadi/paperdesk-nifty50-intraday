@@ -1,4 +1,4 @@
-# paperdesk
+# SV Investments and Trading (package `paperdesk`)
 
 Claude-assisted **paper** trading for NIFTY / BANKNIFTY F&O. Claude decides on its own; a deterministic
 engine enforces limits and simulates fills. No real orders can be placed from this project.
@@ -12,8 +12,8 @@ Then in Claude Code: log in to Kite when asked, and start `/loop 10m /trade-loop
 Keep the Mac awake (`caffeinate -dims` in another terminal). Stop new entries: `.venv/bin/paperdesk halt`.
 
 ## Dashboard
-`.venv/bin/paperdesk web` then open http://127.0.0.1:8600. Read-only, this Mac only. Views: Overview, Positions, History, Decisions, Pipeline. It refreshes every 5 seconds,
-but prices change only when a trading cycle fetches them.
+`.venv/bin/paperdesk web` then open http://127.0.0.1:8600. Read-only, this Mac only. Views: Today, Positions, History, Decisions, Pipeline. The NIFTY chart refreshes every 10 seconds from Yahoo
+(unofficial, display only). Fills, stops and decisions use Kite prices fetched each cycle.
 
 ## How it works
 Kite connector (free, read-only here) -> PostToolUse hook -> desk database -> `state` -> Claude's JSON

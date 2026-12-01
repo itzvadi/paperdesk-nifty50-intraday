@@ -3,8 +3,10 @@ import json
 from datetime import datetime
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
+from urllib.parse import parse_qs, urlsplit
 
 from .engine import MIN_SAMPLE
+from .feed import Feed
 
 PAGE = Path(__file__).with_name("dashboard.html")
 NIFTY_TOKEN = 256265
@@ -45,7 +47,7 @@ def snapshot(desk) -> dict:
         total = round(total + c["net"], 2)
         equity.append({"ts": c["closed_at"], "net": total})
 
-    rows = desk.db.execute("SELECT * FROM decisions ORDER BY ts DESC LIMIT 100").fetchall()
+    rows = desk.db.execute("SELECT * FROM decisions ORDER BY ts DESC, rowid DESC LIMIT 5000").fetchall()
     decisions, nifty = [], []
     for r in rows:
         payload, results = json.loads(r["payload"]), json.loads(r["results"])
@@ -65,6 +67,25 @@ def snapshot(desk) -> dict:
                            "ORDER BY ts DESC LIMIT 1", (NIFTY_TOKEN, now.date().isoformat())).fetchone()
     change = round((spot["last"] / prev["close"] - 1) * 100, 2) if spot and prev else None
 
+    days: dict[str, dict] = {}
+
+    def day_row(ts):
+        return days.setdefault(ts[:10], {"date": ts[:10], "cycles": 0, "entries": 0, "rejected": 0, "closed": 0,
+                                         "wins": 0, "net": 0.0, "costs": 0.0})
+
+    for d in decisions:
+        row = day_row(d["ts"])
+        row["cycles"] += 1
+        row["rejected"] += sum(a["result"].get("status") == "rejected" for a in d["actions"])
+    for p in desk.db.execute("SELECT opened_at, closed_at, status, net, costs FROM positions"):
+        day_row(p["opened_at"])["entries"] += 1
+        if p["status"] == "closed":
+            row = day_row(p["closed_at"])
+            row["closed"] += 1
+            row["wins"] += p["net"] > 0
+            row["net"] = round(row["net"] + p["net"], 2)
+            row["costs"] = round(row["costs"] + p["costs"], 2)
+
     halt = desk.dir / "HALT"
     report = desk.report()
     day, week = desk._pnl()
@@ -80,14 +101,17 @@ def snapshot(desk) -> dict:
         ("Open positions", len(positions), r["max_positions"], ""),
         ("Entries today", entries, r["max_entries_per_day"], ""))]
     return {"limits": limits, "candles": [dict(b) for b in bars], "levels": levels, "nifty_change_pct": change,
-            "min_sample": MIN_SAMPLE, "time": now.isoformat(timespec="seconds"), "capital": desk.cfg["account"]["capital"],
+            "min_sample": MIN_SAMPLE, "days": [days[k] for k in sorted(days, reverse=True)],
+            "time": now.isoformat(timespec="seconds"), "capital": desk.cfg["account"]["capital"],
             "halted": halt.read_text() if halt.exists() else None, "day_pnl": round(day, 2), "week_pnl": round(week, 2),
             "market": market, "positions": positions, "closed": closed[::-1], "equity": equity, "report": report,
             "decisions": decisions, "nifty": nifty[::-1],
             "last_cycle_age_seconds": _age(now, rows[0]["ts"]) if rows else None}
 
 
-def make_server(open_desk, port: int = 8600) -> ThreadingHTTPServer:
+def make_server(open_desk, port: int = 8600, feed: Feed | None = None) -> ThreadingHTTPServer:
+    feed = feed or Feed()
+
     class Handler(BaseHTTPRequestHandler):
         def _send(self, code, body: bytes, kind="text/plain"):
             self.send_response(code)
@@ -102,6 +126,12 @@ def make_server(open_desk, port: int = 8600) -> ThreadingHTTPServer:
         def do_GET(self):  # noqa: N802
             if (self.headers.get("Host") or "").split(":")[0] not in LOCAL_HOSTS:
                 return self._send(403, b"forbidden host")  # blocks DNS rebinding
+            url = urlsplit(self.path)
+            if url.path == "/live":
+                return self._send(200, json.dumps(feed.live()).encode(), "application/json")
+            if url.path == "/history":
+                day = parse_qs(url.query).get("day", [None])[0]
+                return self._send(200, json.dumps(feed.history(day)).encode(), "application/json")
             if self.path == "/":
                 return self._send(200, PAGE.read_bytes(), "text/html")
             if self.path == "/api":
