@@ -6,11 +6,12 @@ from pathlib import Path
 from urllib.parse import parse_qs, urlsplit
 
 from .engine import MIN_SAMPLE
-from .feed import Feed
+from .feed import IST, Feed
 
 PAGE = Path(__file__).with_name("dashboard.html")
 NIFTY_TOKEN = 256265
 LOCAL_HOSTS = ("127.0.0.1", "localhost")
+ESTIMATE_MAX_AGE = 180  # seconds; an older Yahoo price is not shown
 
 
 def _age(now: datetime, ts: str) -> int:
@@ -72,6 +73,31 @@ def book(desk, quotes: dict, since: str) -> tuple[list, float, list]:
                     x["exit"] = round(q["bid"] * (1 - slip) if x["sign"] > 0 else q["ask"] * (1 + slip), 2)
                 charges += p["entry_costs"] + desk._costs(legs, p["qty"], "exit")
     return rows, round(charges, 2), sorted(fills, key=lambda f: f["ts"], reverse=True)  # newest first, legs in order
+
+
+def estimates(desk, feed: Feed) -> dict:
+    """What open equity trades look like on Yahoo's price. Display only: nothing is stored, filled or stopped on it.
+
+    Yahoo has no bid/ask, so this is the last trade price less slippage and charges. F&O has no free feed.
+    """
+    now, out = desk.now(), {}
+    for p in desk._open_rows():
+        if p["structure"] != "EQ":
+            continue
+        legs = json.loads(p["legs"])
+        live = feed.live(p["underlying"])
+        price, stamp = live.get("price"), live.get("price_time")
+        if live.get("error") or not price or not stamp:
+            continue
+        at = datetime.fromtimestamp(stamp, IST)
+        kite = desk.db.execute("SELECT data FROM quotes WHERE symbol=?", (legs[0]["symbol"],)).fetchone()
+        if (now - at).total_seconds() > ESTIMATE_MAX_AGE or (kite and datetime.fromisoformat(json.loads(kite["data"])["ts"]) >= at):
+            continue
+        leg, slip = legs[0], desk._slip("EQ")
+        leg["exit"] = round(price * (1 - slip if leg["sign"] > 0 else 1 + slip), 2)
+        out[p["id"]] = {"price": price, "exit": leg["exit"], "gross": round(desk._gross(legs, p["qty"]), 2),
+                        "net": desk._net_if_closed(p, legs), "time": at.isoformat(timespec="seconds")}
+    return {"estimates": out}
 
 
 def snapshot(desk) -> dict:
@@ -212,6 +238,8 @@ def make_server(open_desk, port: int = 8600, feed: Feed | None = None) -> Thread
                 if stock and stock not in open_desk().cfg["universe"]["equities"]:
                     return self._send(400, b"unknown symbol")
                 return self._send(200, json.dumps(feed.live(stock)).encode(), "application/json")
+            if url.path == "/estimate":
+                return self._send(200, json.dumps(estimates(open_desk(), feed)).encode(), "application/json")
             if url.path == "/history":
                 day = parse_qs(url.query).get("day", [None])[0]
                 return self._send(200, json.dumps(feed.history(day)).encode(), "application/json")

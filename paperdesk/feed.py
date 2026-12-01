@@ -1,4 +1,4 @@
-"""Free Yahoo bars (NIFTY and held stocks) for the dashboard charts ONLY.
+"""Free Yahoo bars (NIFTY and held stocks) for the dashboard charts and estimates ONLY.
 
 Unofficial and possibly delayed. Nothing here is written to the desk database, so it can never
 price a fill, trigger a stop or inform a decision; those use Kite quotes alone.
@@ -68,7 +68,8 @@ class Feed:
                 reply = self.fetch(HOST + key)
                 meta = reply["chart"]["result"][0]["meta"]
                 data = {"candles": candles(reply, minutes), "price": meta.get("regularMarketPrice"),
-                        "previous_close": meta.get("chartPreviousClose"), "source": SOURCE, "error": None}
+                        "previous_close": meta.get("chartPreviousClose"), "price_time": meta.get("regularMarketTime"),
+                        "source": SOURCE, "error": None}
             except Exception as e:  # noqa: BLE001 - show the last good data and say it failed
                 old = hit[1] if hit else {"candles": [], "price": None, "previous_close": None, "source": SOURCE}
                 data = {**old, "error": f"{type(e).__name__}: {e}"}

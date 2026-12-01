@@ -353,6 +353,15 @@ async function liveTick() {
   }
   if (data) { paintLive(); paintTrades(); }
 }
+let estimates = {};
+async function estimateTick() {
+  if (ui.paused) return;
+  let next = {};  // on failure show nothing rather than an old estimate
+  try { next = (await (await fetch("/estimate", {cache: "no-store"})).json()).estimates; } catch {}
+  const changed = JSON.stringify(next) !== JSON.stringify(estimates);
+  estimates = next;
+  if (changed && data && (ui.view === "overview" || ui.view === "positions") && !document.querySelector(".plot:hover") && !document.activeElement?.matches("input,select")) render();
+}
 async function loadDays() { try { pastDays = (await (await fetch("/history", {cache: "no-store"})).json()).days; } catch {} }
 
 // ---- one chart per open trade
@@ -439,7 +448,7 @@ function tradeCard(p) {
   return el("div", {class: "trade", "data-trade": p.id},
     el("div", {class: "row"}, el("div", {}, el("b", {style: "font-size:18px;margin-right:10px", text: p.trade.name}), badges(p.trade)),
       el("button", {class: "small", style: "color:var(--cobalt)", text: "Why this trade", onclick: details})),
-    el("div", {class: "facts"}, fact("Open P&L (Kite price)", rs(p.open_pnl), tone(p.open_pnl)), fact("Quantity", num(p.qty)), fact(p.symbols.length === 1 ? "Entry" : "Net entry", num(p.entry)),
+    el("div", {class: "facts"}, fact("Open P&L (Kite price)", rs(p.open_pnl), tone(p.open_pnl)), estimates[p.id] ? fact("Estimate now (Yahoo), net", rs(estimates[p.id].net), tone(estimates[p.id].net)) : null, fact("Quantity", num(p.qty)), fact(p.symbols.length === 1 ? "Entry" : "Net entry", num(p.entry)),
       fact(eq ? "Stop" : "Stop level", num(p.stop), "down"), fact(eq ? "Target" : "Target level", num(p.target), "up"), fact("At risk", rs(p.risk)), fact("Price checked", ago(p.age_seconds))),
     el("div", {style: "margin-top:10px"}, signals(p)),
     tradeChart(p),
@@ -483,7 +492,7 @@ function marketView() {
         el("div", {class: "small mute", text: r.verdict + (r.system_tests ? `. ${r.system_tests} system test trades excluded.` : "")}),
         el("div", {class: "stats"}, stat("Closed net", r.trades ? rs(r.net) : "-", tone(r.net)), stat("Expectancy", r.trades ? r.expectancy_r + " R" : "-", tone(r.expectancy_r)),
           stat("Win rate", r.trades ? r.win_pct + "%" : "-"), stat("Charges", r.trades ? rs(r.costs) : "-"), stat("Drawdown", r.trades ? rs(r.max_drawdown) : "-")),
-        el("h2", {text: "Risk used"}), ...meters, el("div", {class: "small mute", text: `Virtual capital ${rs(data.capital)}. Checks the market about every 10 minutes; trades only on a setup, at most 6 new entries a day.`})))
+        el("h2", {text: "Risk used"}), ...meters, el("div", {class: "small mute", text: `Virtual capital ${rs(data.capital)}. Checks the market about every 10 minutes; trades only on a setup, at most ${limit("Entries today")} new entries a day.`})))
   ];
 }
 
@@ -493,15 +502,18 @@ function positionTable() {
   if (!data.positions.some(p => p.id === ui.sel)) ui.sel = data.positions[0]?.id ?? null;
   const gross = rows.reduce((n, r) => n + r.pnl, 0);
   const heads = [["Product"], ["Instrument"], ["Qty.", 1], ["Avg.", 1], ["LTP", 1], ["Exit now / at", 1], ["P&L", 1], ["Chg.", 1]];
+  const guess = r => r.open ? estimates[r.trade] : null;
+  const withGuess = (text, cls, extra) => el("td", {class: "num " + (cls || "")}, el("div", {text}), extra);
   const body = rows.map(r => {
+    const g = guess(r);
     const chg = r.exit == null ? null : (r.exit / r.avg - 1) * 100;  // price change; P&L column carries the direction
     const open = () => { if (r.open) { ui.sel = r.trade; render(); } else go("history"); };
     const tr = el("tr", {tabindex: "0", class: (r.open ? "" : "closed") + (r.open && r.trade === ui.sel ? " sel" : ""), onclick: open,
       title: r.open ? "Show this trade's chart" : "Closed. Open History for the breakdown"},
       el("td", {}, el("span", {class: "prod", text: r.product})),
       el("td", {}, el("b", {text: r.instrument}), el("span", {class: "small mute", text: `  trade ${r.trade}${r.setup === "system-test" ? ", system test" : ""}`})),
-      el("td", {class: "num " + tone(r.qty), text: num(r.qty)}), el("td", {class: "num", text: num(r.avg)}), el("td", {class: "num", text: num(r.ltp)}),
-      el("td", {class: "num", text: num(r.exit)}), el("td", {class: "num " + tone(r.pnl), text: num(r.pnl)}),
+      el("td", {class: "num " + tone(r.qty), text: num(r.qty)}), el("td", {class: "num", text: num(r.avg)}), withGuess(num(r.ltp), "", g ? el("div", {class: "small mute", text: `est. ${num(g.price)}`}) : null),
+      el("td", {class: "num", text: num(r.exit)}), withGuess(num(r.pnl), tone(r.pnl), g ? el("div", {class: "small " + tone(g.gross), text: `est. ${num(g.gross)}`}) : null),
       el("td", {class: "num", text: chg == null ? "-" : `${chg > 0 ? "+" : ""}${chg.toFixed(2)}%`}));
     tr.onkeydown = e => { if (e.key === "Enter") open(); };
     return tr;
@@ -512,6 +524,7 @@ function positionTable() {
     el("tbody", {}, ...body),
     el("tfoot", {}, foot("Total P&L before charges", num(Math.round(gross * 100) / 100), tone(gross)), foot("Charges, estimated for open positions", num(-data.book_charges)),
       foot("Net", num(Math.round((gross - data.book_charges) * 100) / 100), tone(gross - data.book_charges))))),
+    Object.keys(estimates).length ? el("p", {class: "small mute", text: `"est." is Yahoo's price at ${Object.values(estimates)[0].time.slice(11, 19)}, refreshed every 30 seconds. Equity only. It is not used for stops, fills or the totals.`}) : null,
     el("p", {class: "small mute", text: data.positions.length ? `Kite prices checked ${ago(Math.max(...data.positions.map(p => p.age_seconds ?? 0)))}. P&L uses the price you could exit at, with slippage.` : "All positions are closed."}));
 }
 function selectedChart() {
@@ -674,7 +687,7 @@ const ARCH = {
     nodes: [
       ["kite", 30, 40, "Kite connector", "quotes, chains, candles", "Free hosted Kite connector, read only here. NIFTY and BANKNIFTY F&O, plus all Nifty 50 stocks for equity intraday."],
       ["hook", 250, 40, "Capture hook", "stores every reply", "Writes replies straight to the ledger so no price is retyped by a model."],
-      ["yahoo", 890, 40, "Yahoo feed", "chart only, 10 s", "Unofficial. Drawn on the dashboard chart and never stored, so it cannot affect a fill or decision."],
+      ["yahoo", 890, 40, "Yahoo feed", "charts and estimates", "Unofficial. Used for the dashboard charts and the equity estimate, never stored, so it cannot affect a fill or decision."],
       ["db", 470, 40, "SQLite ledger", "quotes, trades, lessons", "One local file holding quotes, positions, decisions and lessons."],
       ["exits", 30, 180, "Exits", "stop, target, square-off", "Applied each cycle. A stale quote means no fill."],
       ["review", 250, 180, "Review", "lesson before next entry", "Every closed trade needs an outcome and lesson before new entries are allowed."],
@@ -742,9 +755,10 @@ function pipeline() {
   return [tabs("arch", [["paper", "Paper trading, running now"], ["production", "Production, planned"]]), el("p", {text: arch.note}), diagram(arch),
     panel(node[3], el("p", {text: node[5]}), el("p", {class: "small mute", text: ui.arch === "paper" ? BUILT : PLAN})),
     ui.arch === "production" ? panel("What has to be true before going live", el("ul", {}, ...PRODUCTION_NEEDS.map(t => el("li", {text: t})))) :
-      panel("How often it trades", el("p", {text: "It checks the market about every 10 minutes, roughly 35 times a day. It trades only when a setup triggers, with at most 6 new entries a day, 4 open positions and no new entries after 14:45. Many days may have no trade."}))];
+      panel("How often it trades", el("p", {text: `It checks the market about every 10 minutes, roughly 35 times a day. It trades only when a setup triggers, with at most ${limit("Entries today")} new entries a day, ${limit("Open positions")} open positions and no new entries after 14:45. Many days may have no trade.`}))];
 }
 
+const limit = name => data.limits.find(l => l.name === name).limit;
 const RENDER = {overview, positions, history: history_, decisions, pipeline};
 function render() {
   nav();
@@ -809,6 +823,8 @@ addEventListener("hashchange", route);
 route();
 tick();
 setInterval(tick, 5000);
+estimateTick();
+setInterval(estimateTick, 30000);
 </script>
 </body>
 </html>
