@@ -88,7 +88,8 @@ def main(argv=None) -> int:
             out = desk.ingest(json.load(sys.stdin))
         elif a.cmd == "submit":
             batch = json.loads(sys.stdin.read() if a.file == "-" else Path(a.file).read_text())
-            missing = [k for k in ("fno", "equity") if not str(batch.get(k) or "").strip()]
+            needed = ("fno", "equity") if desk.cfg["scope"]["fno"] else ("equity",)
+            missing = [k for k in needed if not str(batch.get(k) or "").strip()]
             if missing:
                 raise ValueError(f"state a verdict for every market; missing: {', '.join(missing)}")
             out = desk.submit(batch)

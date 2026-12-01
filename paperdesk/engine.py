@@ -216,6 +216,8 @@ class Desk:
         return min(lots) * lot
 
     def _open(self, d) -> dict:
+        if d.structure != "EQ" and not self.cfg["scope"]["fno"]:
+            raise Reject("F&O is out of scope: equity intraday only")
         if d.structure == "EQ":
             plan = self._plan_equity(d)
         elif d.structure == "SPREAD":

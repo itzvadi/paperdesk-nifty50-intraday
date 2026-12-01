@@ -52,10 +52,12 @@ def reward_risk(desk, p, legs: list[dict]) -> dict:
     return {**levels, "plan_rr": round(win / -loss, 2) if loss < 0 else None}
 
 
-def book(desk, quotes: dict, since: str) -> tuple[list, float, list]:
+def book(desk, quotes: dict, since: str, hidden: set = frozenset()) -> tuple[list, float, list]:
     """Zerodha-style view: one row per contract (open now or closed today), the charges on them, and every fill."""
     rows, fills, charges = [], [], 0.0
     for p in desk.db.execute("SELECT * FROM positions ORDER BY status DESC, id"):
+        if p["id"] in hidden:
+            continue
         legs = json.loads(p["legs"])
         is_open = p["status"] == "open"
         product = "NRML" if p["horizon"] == "positional" else "MIS"
@@ -121,8 +123,13 @@ def estimates(desk, feed: Feed) -> dict:
 def snapshot(desk) -> dict:
     now = desk.now()
     quotes = {r["symbol"]: json.loads(r["data"]) for r in desk.db.execute("SELECT * FROM quotes")}
+    # With F&O out of scope its old paper trades stay in the database (and in the loss limits) but are not shown.
+    fno = desk.cfg["scope"]["fno"]
+    old = [] if fno else desk.db.execute("SELECT id, status, net FROM positions WHERE structure<>'EQ'").fetchall()
+    hidden = {r["id"] for r in old}
+    hidden_fno = {"trades": len(old), "net": round(sum(r["net"] or 0 for r in old), 2)}
     positions = []
-    for p in desk._open_rows():
+    for p in (p for p in desk._open_rows() if p["id"] not in hidden):
         legs = json.loads(p["legs"])
         row = {k: p[k] for k in ("id", "structure", "underlying", "setup", "horizon", "qty", "entry", "stop", "target",
                                  "risk", "expiry", "rationale", "invalidation", "opened_at", "entry_costs")}
@@ -150,7 +157,7 @@ def snapshot(desk) -> dict:
     closed = [dict(r) for r in desk.db.execute(
         "SELECT p.id, p.structure, p.underlying, p.horizon, p.setup, p.qty, p.entry, p.exit, p.costs, p.net, p.risk, p.exit_reason,"
         " p.opened_at, p.closed_at, p.legs, p.stop, p.target, p.rationale, r.outcome, r.lesson FROM positions p LEFT JOIN reviews r"
-        " ON r.position_id=p.id WHERE p.status='closed' ORDER BY p.closed_at, p.id")]
+        " ON r.position_id=p.id WHERE p.status='closed' ORDER BY p.closed_at, p.id") if r["id"] not in hidden]
     equity, total = [], 0.0
     for c in closed:
         legs = json.loads(c.pop("legs"))
@@ -168,7 +175,11 @@ def snapshot(desk) -> dict:
         spot = json.loads(r["quotes"]).get("NSE:NIFTY 50")
         decisions.append({"cycle_id": r["cycle_id"], "ts": r["ts"], "market_view": payload["market_view"],
                           "fno": payload.get("fno", ""), "equity": payload.get("equity", ""),
-                          "actions": [{**d, "result": res} for d, res in zip(payload["decisions"], results)]})
+                          "actions": [{**d, "result": res} for d, res in zip(payload["decisions"], results)
+                                      if fno or d.get("structure") == "EQ"
+                                      or (d["action"] == "close" and d.get("position_id") not in hidden)]})
+        if not fno:
+            decisions[-1]["fno"] = ""
         if spot:
             nifty.append({"ts": r["ts"], "price": spot["last"]})
 
@@ -192,7 +203,9 @@ def snapshot(desk) -> dict:
         row = day_row(d["ts"])
         row["cycles"] += 1
         row["rejected"] += sum(a["result"].get("status") == "rejected" for a in d["actions"])
-    for p in desk.db.execute("SELECT opened_at, closed_at, status, net, costs FROM positions"):
+    for p in desk.db.execute("SELECT id, opened_at, closed_at, status, net, costs FROM positions"):
+        if p["id"] in hidden:
+            continue
         day_row(p["opened_at"])["entries"] += 1
         if p["status"] == "closed":
             row = day_row(p["closed_at"])
@@ -210,8 +223,10 @@ def snapshot(desk) -> dict:
     today = now.date()
     monday = (today - timedelta(days=today.weekday())).isoformat()
     unrealised = round(sum(p["open_pnl"] or 0 for p in positions), 2)
-    realised = round(desk._realised(today.isoformat()), 2)
-    day, week = realised + unrealised, desk._realised(monday) + unrealised
+    booked = desk._realised(today.isoformat())  # everything, F&O included: this is what the loss limits count
+    gate_day, gate_week = booked + unrealised, desk._realised(monday) + unrealised
+    realised = round(sum(c["net"] for c in closed if c["closed_at"] >= today.isoformat()), 2)
+    day, week = realised + unrealised, sum(c["net"] for c in closed if c["closed_at"] >= monday) + unrealised
     market = {name: {"last": q["last"], "age_seconds": _age(now, q["ts"])}
               for name, q in quotes.items() if name.startswith("NSE:")}
     r, cap = desk.cfg["risk"], desk.cfg["account"]["capital"]
@@ -221,14 +236,14 @@ def snapshot(desk) -> dict:
         ("Open risk", round(sum(p["risk"] for p in positions)), pct("max_open_risk_pct"), "rs"),
         ("Capital used", round(desk.db.execute("SELECT COALESCE(SUM(capital_used),0) FROM positions WHERE status='open'").fetchone()[0]),
          pct("max_capital_used_pct"), "rs"),
-        ("Daily loss", round(max(0, -day)), pct("daily_loss_limit_pct"), "rs"),
-        ("Weekly loss", round(max(0, -week)), pct("weekly_loss_limit_pct"), "rs"),
+        ("Daily loss", round(max(0, -gate_day)), pct("daily_loss_limit_pct"), "rs"),
+        ("Weekly loss", round(max(0, -gate_week)), pct("weekly_loss_limit_pct"), "rs"),
         ("Open positions", len(positions), r["max_positions"], ""),
         ("Entries today", entries, r["max_entries_per_day"], ""))]
-    book_rows, book_charges, fills = book(desk, quotes, today.isoformat())
+    book_rows, book_charges, fills = book(desk, quotes, today.isoformat(), hidden)
     rules = {**{k: r[k] for k in ("min_reward_risk", "risk_per_trade_pct")},
              **{k: desk.cfg["market"][k] for k in ("no_entry_after", "square_off")}}
-    return {"rules": rules, "book": book_rows, "book_charges": book_charges, "fills": fills, "limits": limits, "lessons": desk.lessons(500), "watcher_age_seconds": watcher_age, "candles": [dict(b) for b in bars], "levels": levels, "nifty_change_pct": change,
+    return {"rules": rules, "book": book_rows, "book_charges": book_charges, "fills": fills, "limits": limits, "lessons": [x for x in desk.lessons(500) if x["position_id"] not in hidden], "fno": fno, "hidden_fno": hidden_fno, "watcher_age_seconds": watcher_age, "candles": [dict(b) for b in bars], "levels": levels, "nifty_change_pct": change,
             "universe": ["NIFTY", "BANKNIFTY", *desk.cfg["universe"]["equities"]], "min_sample": MIN_SAMPLE, "days": [days[k] for k in sorted(days, reverse=True)],
             "time": now.isoformat(timespec="seconds"), "capital": desk.cfg["account"]["capital"],
             "halted": halt.read_text() if halt.exists() else None, "day_pnl": round(day, 2), "week_pnl": round(week, 2), "realised": realised, "unrealised": unrealised,

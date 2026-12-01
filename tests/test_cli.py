@@ -14,7 +14,7 @@ def test_review_appends_the_lesson_to_the_journal(desk, feed, tmp_path, monkeypa
     assert json.loads(capsys.readouterr().out) == {"reviewed": 1}
 
 
-def test_cli_submit_refuses_a_cycle_without_both_market_verdicts(desk, tmp_path, monkeypatch, capsys):
+def test_cli_submit_refuses_a_cycle_without_both_market_verdicts_when_fno_is_on(desk, tmp_path, monkeypatch, capsys):
     monkeypatch.setattr(cli, "open_desk", lambda: desk)
     f = tmp_path / "d.json"
     f.write_text(json.dumps({"cycle_id": "z", "market_view": "v", "decisions": [], "fno": "no trade"}))

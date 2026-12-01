@@ -1,4 +1,7 @@
 # F&O paper desk limits. All money is virtual. The engine enforces these; Claude must not edit them.
+[scope]
+fno = false                    # user, 2026-12-01: equity intraday only; F&O out of scope
+
 [account]
 capital = 1000000              # virtual rupees; large enough for one index futures lot
 

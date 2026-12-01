@@ -6,7 +6,7 @@
 <title>SV Investments and Trading</title>
 <style>
 /* Design plan
-   Subject: an intraday options desk watched by its owner. Job: is it alive, what is it waiting for, is it making money.
+   Subject: an intraday equity desk watched by its owner. Job: is it alive, what is it waiting for, is it making money.
    Colour: paper #F2F4F7, ink #122033, cobalt #1F4FD8 (navigation), jade #0A7D63 / oxblood #B3343F (up/down),
            saffron #C77700 used ONLY for the levels Claude is waiting for.
    Type: DIN Alternate for prices (instrument lettering), Avenir Next for words. Both ship with macOS and iOS.
@@ -66,7 +66,7 @@ h2{font-size:15px;font-weight:600;margin:0 0 10px}
 .sides{display:grid;grid-template-columns:repeat(auto-fit,minmax(290px,1fr));gap:12px 28px;border-top:1px solid var(--rule);padding-top:10px}
 .sides h3{font-size:13px;margin:0 0 6px}.sides ul{list-style:none;margin:0;padding:0}.sides li{margin-bottom:7px}.sides li .badge{font-weight:600;margin-right:7px}
 .dlist{background:var(--sheet);border:1px solid var(--rule);border-radius:10px}
-.drow{display:grid;grid-template-columns:110px minmax(110px,1fr) minmax(110px,1fr) minmax(200px,2fr) 40px;gap:10px;width:100%;min-width:640px;align-items:center;padding:9px 14px;border-bottom:1px solid var(--rule)}
+.drow{display:grid;grid-template-columns:110px minmax(110px,1fr) minmax(200px,2fr) 40px;gap:10px;width:100%;min-width:640px;align-items:center;padding:9px 14px;border-bottom:1px solid var(--rule)}
 button.drow:hover{background:var(--wash)}.drow.head{color:var(--mute);font-size:12px}.drow.rejected{box-shadow:inset 3px 0 0 var(--level)}.drow.traded{box-shadow:inset 3px 0 0 var(--cobalt)}
 .dlist .dec{margin:8px 14px 12px}
 .hero{display:flex;flex-wrap:wrap;gap:4px 16px;align-items:baseline;margin-bottom:10px}.hero .fig{font-size:42px;line-height:1.1}
@@ -274,12 +274,12 @@ const shortAction = a => {
 function decisionRow(d) {
   const shown = !!ui.open[d.cycle_id];
   const head = el("button", {class: "drow " + kindOf(d), "aria-expanded": String(shown), onclick: () => { ui.open[d.cycle_id] = !shown; render(); }},
-    el("span", {class: "fig", text: `${when(d.ts).split(",")[0]} ${hhmm(d.ts)}`}), tagsOf(d.fno), tagsOf(d.equity),
+    el("span", {class: "fig", text: `${when(d.ts).split(",")[0]} ${hhmm(d.ts)}`}), tagsOf(d.equity),
     el("span", {}, ...(d.actions.length ? d.actions.map(shortAction) : [el("span", {class: "mute", text: "No order"})])), el("span", {class: "mute", text: shown ? "Hide" : "Why"}));
   return shown ? el("div", {}, head, decisionItem(d)) : head;
 }
 const decisionTable = rows => el("div", {class: "dlist scroll"},
-  el("div", {class: "drow head"}, ...["Time", "F&O", "Equity", "Orders", ""].map(text => el("span", {text}))), ...rows.map(decisionRow));
+  el("div", {class: "drow head"}, ...["Time", "Equity", "Orders", ""].map(text => el("span", {text}))), ...rows.map(decisionRow));
 
 // What is being watched right now, against the latest price. Candle-close conditions are judged by the cycle, not here.
 function checks() {
@@ -308,7 +308,7 @@ function checks() {
 
 function decisionItem(d) {
   const [label, cls] = KIND[kindOf(d)];
-  const details = () => drawer("Decision " + when(d.ts), [["Market view", d.market_view], ["F&O verdict", d.fno], ["Equity verdict", d.equity],
+  const details = () => drawer("Decision " + when(d.ts), [["Market view", d.market_view], ["Equity verdict", d.equity],
     ...d.actions.flatMap((a, i) => [[`Action ${i + 1}`, actionText(a)], ["Setup", a.setup], ["Rationale", a.rationale || a.reason], ["Invalid if", a.invalidation]]),
     ["Cycle id", d.cycle_id]]);
   const side = (title, value) => el("div", {}, el("h3", {text: title}),
@@ -319,7 +319,7 @@ function decisionItem(d) {
       el("button", {class: "small", style: "color:var(--cobalt)", text: "Full reasoning", onclick: details})),
     ...d.actions.map(actionLine),
     el("p", {class: "mview", text: d.market_view}),
-    el("div", {class: "sides"}, side("F&O", d.fno), side("Equity", d.equity)));
+    el("div", {class: "sides"}, side("Equity", d.equity)));
 }
 
 const hhmm = ts => ts.slice(11, 16);
@@ -564,7 +564,7 @@ function gates() {
     ["Open positions", String(lim["Open positions"].limit), "2"],
     ["Entries a day", String(lim["Entries today"].limit), "3"],
     ["Daily loss stop", share("Daily loss"), "2% (₹2,000)"],
-    ["Minimum reward:risk", `${data.rules.min_reward_risk} after charges (not applied to spreads)`, "1.5 after charges, spreads included"],
+    ["Minimum reward:risk", `${data.rules.min_reward_risk} after charges`, "1.5 after charges"],
     ["Last entry / square-off", `${data.rules.no_entry_after} / ${data.rules.square_off}`, "Same"],
     ["Who approves an order", "Claude, paper only", "You, every order"]];
   const stat = (label, value) => el("div", {}, el("span", {class: "small mute", text: label}), el("span", {class: "fig", text: value}));
@@ -690,7 +690,8 @@ function gateStrip() {
 function overview() {
   const head = el("div", {class: "page"}, el("div", {class: "hero"}, el("span", {class: "mute", text: "Day P&L after charges"}),
     el("span", {class: "fig " + tone(data.day_pnl), text: rs(data.day_pnl)}),
-    el("span", {class: "mute small", text: `booked ${rs(data.realised)}, open ${rs(data.unrealised)}`})), gateStrip());
+    el("span", {class: "mute small", text: `booked ${rs(data.realised)}, open ${rs(data.unrealised)}`})), gateStrip(),
+    data.hidden_fno.trades ? el("p", {class: "small mute", text: `Equity only. ${data.hidden_fno.trades} earlier F&O test trades (net ${rs(data.hidden_fno.net)}) are archived and not shown; the loss limits above still count them.`}) : null);
   const tabbar = tabs("board", [["positions", `Active (${data.positions.length})`], ["closed", `Closed (${closedToday().length})`], ["fills", `Fills (${data.fills.length})`], ["index", "NIFTY chart"]]);
   if (ui.board === "closed") return [head, tabbar, closedTable()];
   if (ui.board === "fills") return [head, tabbar, fillsTable()];
@@ -823,7 +824,7 @@ const ARCH = {
     note: "What runs today. Real money cannot move: there is no order code and the Kite order tools are blocked.",
     zones: [[8, 8, 1084, 112, "Data in"], [8, 138, 1084, 232, "One cycle, about every 10 minutes, inside a Claude Code session"], [8, 388, 1084, 104, "Out"]],
     nodes: [
-      ["kite", 30, 40, "Kite connector", "quotes, chains, candles", "Free hosted Kite connector, read only here. NIFTY and BANKNIFTY F&O, plus all Nifty 50 stocks for equity intraday."],
+      ["kite", 30, 40, "Kite connector", "quotes and candles", "Free hosted Kite connector, read only here. Nifty 50 stocks and index levels, plus all Nifty 50 stocks for equity intraday."],
       ["hook", 250, 40, "Capture hook", "stores every reply", "Writes replies straight to the ledger so no price is retyped by a model."],
       ["yahoo", 890, 40, "Yahoo feed", "charts and estimates", "Unofficial. Used for the dashboard charts and the equity estimate, never stored, so it cannot affect a fill or decision."],
       ["db", 470, 40, "SQLite ledger", "quotes, trades, lessons", "One local file holding quotes, positions, decisions and lessons."],
@@ -862,7 +863,7 @@ const PRODUCTION_NEEDS = [
   "A static IP registered with Zerodha for API orders (Zerodha support, in force since 1 April 2026).",
   "Press reports say an NSE circular of 20 November 2026 limits static IP access to retail traders who code their own system. I have not read the circular itself; confirm with Zerodha.",
   "Kite Connect (500 rupees a month), a daily manual Zerodha login, and market orders with price protection.",
-  "Margin rules: the 15% futures margin used on paper is an approximation."];
+  "Equity intraday only. F&O is out of scope."];
 
 function diagram(arch) {
   const W = 180, H = 60;
