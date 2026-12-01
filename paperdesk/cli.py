@@ -1,13 +1,15 @@
-"""`paperdesk state|submit|mark|review|report|halt|resume|ingest|web|watch`. Output is JSON."""
+"""`paperdesk state|submit|mark|review|report|halt|resume|ingest|web|watch|summary`. Output is JSON."""
 import argparse
 import json
 import os
 import sys
+import time
 import tomllib
 from pathlib import Path
 
 from .engine import Desk
 from .feed import Feed
+from .summary import text as summary_text
 from .watch import run as run_watcher
 from .web import make_server
 
@@ -39,6 +41,7 @@ def main(argv=None) -> int:
     for name in ("screen", "state", "mark", "report", "resume", "ingest"):
         sub.add_parser(name)
     sub.add_parser("watch").add_argument("--seconds", type=float, default=10)
+    sub.add_parser("summary").add_argument("--every", type=int, default=0, help="repeat every N seconds (min 10)")
     sub.add_parser("web").add_argument("--port", type=int, default=8600)
     sub.add_parser("submit").add_argument("file", help="decision JSON file, or - for stdin")
     rv = sub.add_parser("review")
@@ -51,6 +54,13 @@ def main(argv=None) -> int:
     sub.add_parser("lessons")
     sub.add_parser("halt").add_argument("reason", nargs="?", default="halted by user")
     a = ap.parse_args(argv)
+    if a.cmd == "summary":
+        desk, live = open_desk(), Feed()
+        while True:
+            print(summary_text(desk, live), flush=True)
+            if not a.every:
+                return 0
+            time.sleep(max(10, a.every))
     if a.cmd == "watch":
         run_watcher(open_desk, Feed(), max(10, a.seconds))
     if a.cmd == "web":

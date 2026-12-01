@@ -16,6 +16,10 @@ Keep the Mac awake (`caffeinate -dims` in another terminal). Stop new entries: `
 NIFTY levels, square-off, feed down). Run it under Claude Code's Monitor so alerts wake the session. F&O premium
 stops are not watched.
 
+## Terminal summary
+`.venv/bin/paperdesk summary --every 30` in your own terminal. Free: no model usage. Kite P&L is as of the last cycle;
+`live est` (equity only) uses the Yahoo price.
+
 ## Dashboard
 `.venv/bin/paperdesk web` then open http://127.0.0.1:8600. Read-only, this Mac only. Views: Today, Positions, History, Decisions, Pipeline. The NIFTY chart refreshes every 10 seconds from Yahoo
 (unofficial, display only). Fills, stops and decisions use Kite prices fetched each cycle.
