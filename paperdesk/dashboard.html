@@ -108,6 +108,7 @@ dt{font-size:12px;color:var(--mute);margin-top:14px}dd{margin:0;overflow-wrap:an
 .facts{display:flex;flex-wrap:wrap;gap:6px 26px;margin-top:8px}.facts .fig{font-size:20px;display:block}
 .key{display:flex;flex-wrap:wrap;gap:4px 16px;font-size:12px;color:var(--mute)}.key i{display:inline-block;width:16px;border-top:2px solid;margin-right:5px;vertical-align:middle}
 @media (max-width:860px){.trade .plot{height:260px;margin-right:104px}}
+.verdict{display:flex;gap:8px;align-items:baseline;margin-top:4px;max-width:90ch}.verdict .badge{flex:0 0 52px;text-align:center}
 </style>
 <link rel="icon" href="data:,">
 </head>
@@ -217,11 +218,14 @@ const KIND = {none: ["No trade", "mute"], traded: ["Traded", "up"], rejected: ["
 
 function decisionItem(d) {
   const kind = kindOf(d), [label, cls] = KIND[kind];
-  return el("button", {class: "item " + kind, onclick: () => drawer("Decision " + when(d.ts), [["Market view", d.market_view],
+  return el("button", {class: "item " + kind, onclick: () => drawer("Decision " + when(d.ts), [["Market view", d.market_view], ["F&O verdict", d.fno], ["Equity verdict", d.equity],
       ...d.actions.flatMap((a, i) => [[`Action ${i + 1}`, actionText(a)], ["Setup", a.setup], ["Rationale", a.rationale || a.reason], ["Invalid if", a.invalidation]]),
       ["Cycle id", d.cycle_id]])},
     el("div", {class: "small"}, el("span", {class: "fig", text: when(d.ts) + "  "}), el("span", {class: cls, text: label})),
-    el("div", {class: "clamp", text: d.market_view}), ...d.actions.map(a => el("div", {class: "small mute", text: actionText(a)})));
+    el("div", {class: "clamp", text: d.market_view}),
+    ...[["F&O", d.fno, "fo"], ["Equity", d.equity, "eq"]].map(([label, value, cls]) => el("div", {class: "verdict"},
+      el("span", {class: "badge " + cls, text: label}), el("span", {class: value ? "" : "mute small", text: value || "not recorded separately"}))),
+    ...d.actions.map(a => el("div", {class: "small mute", text: actionText(a)})));
 }
 
 const hhmm = ts => ts.slice(11, 16);
@@ -540,7 +544,7 @@ function history_() {
 
 function decisionList() {
   const q = ui.q.toLowerCase();
-  const rows = data.decisions.filter(d => (ui.kind === "all" || kindOf(d) === ui.kind) && (ui.date === "all" || d.ts.startsWith(ui.date)) && (!q || (d.market_view + d.actions.map(actionText).join(" ")).toLowerCase().includes(q)));
+  const rows = data.decisions.filter(d => (ui.kind === "all" || kindOf(d) === ui.kind) && (ui.date === "all" || d.ts.startsWith(ui.date)) && (!q || (d.market_view + d.fno + d.equity + d.actions.map(actionText).join(" ")).toLowerCase().includes(q)));
   return rows.length ? rows.map(decisionItem) : [empty("No decision matches.")];
 }
 const paintDecisions = () => { const box = $("rows"); if (box) box.replaceChildren(...decisionList()); };

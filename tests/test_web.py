@@ -169,3 +169,12 @@ def test_stale_quote_is_not_displayed_as_a_full_loss(desk, feed, clock):
     clock.now = clock.now.replace(minute=30)
     snap = web.snapshot(desk)
     assert -500 < snap["day_pnl"] < 0 and snap["positions"][0]["age_seconds"] == 1800
+
+
+def test_each_decision_keeps_separate_fno_and_equity_verdicts(desk):
+    desk.submit({"cycle_id": "a", "market_view": "v", "decisions": [],
+                 "fno": "No trade: between levels", "equity": "Holding BSE"})
+    submit(desk, cycle="b")
+    old, new = web.snapshot(desk)["decisions"]
+    assert (new["fno"], new["equity"]) == ("No trade: between levels", "Holding BSE")
+    assert (old["fno"], old["equity"]) == ("", "")

@@ -71,4 +71,6 @@ class Batch(_Strict):
     cycle_id: Text
     market_view: Text
     levels: list[Level] = []
+    fno: str = ""      # this cycle's F&O verdict and why
+    equity: str = ""   # this cycle's equity verdict and why
     decisions: list[OpenFuture | OpenOption | OpenSpread | OpenEquity | Close]

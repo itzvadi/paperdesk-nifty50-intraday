@@ -78,6 +78,7 @@ def snapshot(desk) -> dict:
         payload, results = json.loads(r["payload"]), json.loads(r["results"])
         spot = json.loads(r["quotes"]).get("NSE:NIFTY 50")
         decisions.append({"cycle_id": r["cycle_id"], "ts": r["ts"], "market_view": payload["market_view"],
+                          "fno": payload.get("fno", ""), "equity": payload.get("equity", ""),
                           "actions": [{**d, "result": res} for d, res in zip(payload["decisions"], results)]})
         if spot:
             nifty.append({"ts": r["ts"], "price": spot["last"]})

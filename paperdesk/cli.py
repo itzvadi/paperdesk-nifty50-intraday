@@ -70,7 +70,11 @@ def main(argv=None) -> int:
         elif a.cmd == "ingest":
             out = desk.ingest(json.load(sys.stdin))
         elif a.cmd == "submit":
-            out = desk.submit(json.loads(sys.stdin.read() if a.file == "-" else Path(a.file).read_text()))
+            batch = json.loads(sys.stdin.read() if a.file == "-" else Path(a.file).read_text())
+            missing = [k for k in ("fno", "equity") if not str(batch.get(k) or "").strip()]
+            if missing:
+                raise ValueError(f"state a verdict for every market; missing: {', '.join(missing)}")
+            out = desk.submit(batch)
         elif a.cmd == "review":
             desk.review(a.position_id, a.outcome, a.lesson)
             append_journal(desk.lessons(1000), a.position_id)

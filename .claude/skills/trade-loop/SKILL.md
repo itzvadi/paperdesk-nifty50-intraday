@@ -41,6 +41,8 @@ nothing more: run this cycle, price from Kite, and let `mark` decide exits. A le
 ```json
 {"cycle_id": "20261202-1005", "market_view": "trend, levels, VIX, what you expect and why",
  "levels": [{"price": 25850, "label": "15m close below: bear put spread"}],
+ "fno": "NO TRADE: NIFTY between triggers (25889 vs 25850/25970). BANKNIFTY: ...",
+ "equity": "HOLD BSE ...; screened 50, no other setup because ...",
  "decisions": [
   {"action": "open", "structure": "SPREAD", "buy": "NFO:...", "sell": "NFO:...",
    "stop_loss_pct": 50, "take_profit_pct": 60, "horizon": "intraday",
@@ -55,6 +57,8 @@ nothing more: run this cycle, price from Kite, and let `mark` decide exits. A le
  ]}
 ```
 
+   - `fno` and `equity` are required every cycle: verdict first (TRADE / HOLD / NO TRADE), then the reason.
+     F&O covers BOTH NIFTY and BANKNIFTY: check each one's candles, do not just quote the level.
    - `levels`: the NIFTY prices you are waiting for now (max 4, short labels). Restate them every cycle.
    - Equity setups, long or short: trend with price on the same side of VWAP, opening-range break and retest, or a
      rejection at VWAP. Prefer names moving with or clearly against the index. Skip names already near target
