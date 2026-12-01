@@ -534,12 +534,12 @@ function overview() {
   const used = Object.fromEntries(data.limits.map(l => [l.name, l]));
   const cell = (label, value, note, cls) => el("div", {}, el("span", {class: "small mute", text: label}), el("span", {class: "fig " + (cls || ""), text: value}), el("span", {class: "small mute", text: note}));
   const of = name => `of ${used[name].unit === "rs" ? rs(used[name].limit) : used[name].limit}`;
-  const head = el("div", {class: "sum page"},
+  const head = el("div", {class: "page"}, el("div", {class: "sum"},
     cell("Day P&L after charges", rs(data.day_pnl), `booked ${rs(data.realised)}, open ${rs(data.unrealised)}`, tone(data.day_pnl)),
     cell("Open positions", String(used["Open positions"].used), of("Open positions")),
     cell("Capital used", rs(used["Capital used"].used), of("Capital used")),
     cell("At risk", rs(used["Open risk"].used), of("Open risk")),
-    cell("Entries today", String(used["Entries today"].used), of("Entries today")));
+    cell("Entries today", String(used["Entries today"].used), of("Entries today"))));
   const tabbar = tabs("board", [["positions", `Positions (${data.positions.length})`], ["fills", `Trades (${data.fills.length})`], ["charts", "Charts"], ["activity", "Activity"]]);
   if (ui.board === "fills") return [head, tabbar, fillsTable()];
   if (ui.board === "charts") return [head, tabbar, ...openTrades(), ...marketView().slice(0, 3)];
