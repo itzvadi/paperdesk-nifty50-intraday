@@ -62,12 +62,14 @@ def snapshot(desk) -> dict:
 
     closed = [dict(r) for r in desk.db.execute(
         "SELECT p.id, p.structure, p.underlying, p.horizon, p.setup, p.qty, p.entry, p.exit, p.costs, p.net, p.risk, p.exit_reason,"
-        " p.opened_at, p.closed_at, p.legs, r.outcome, r.lesson FROM positions p LEFT JOIN reviews r"
+        " p.opened_at, p.closed_at, p.legs, p.stop, p.target, p.rationale, r.outcome, r.lesson FROM positions p LEFT JOIN reviews r"
         " ON r.position_id=p.id WHERE p.status='closed' ORDER BY p.closed_at, p.id")]
     equity, total = [], 0.0
     for c in closed:
         legs = json.loads(c.pop("legs"))
         c["symbols"] = [x["symbol"].split(":")[1] for x in legs]
+        c["gross"] = round(c["net"] + c["costs"], 2)
+        c["minutes"] = round((datetime.fromisoformat(c["closed_at"]) - datetime.fromisoformat(c["opened_at"])).total_seconds() / 60)
         c["trade"] = describe(c["structure"], c["underlying"], c["horizon"], legs)
         total = round(total + c["net"], 2)
         equity.append({"ts": c["closed_at"], "net": total})

@@ -178,3 +178,14 @@ def test_each_decision_keeps_separate_fno_and_equity_verdicts(desk):
     old, new = web.snapshot(desk)["decisions"]
     assert (new["fno"], new["equity"]) == ("No trade: between levels", "Holding BSE")
     assert (old["fno"], old["equity"]) == ("", "")
+
+
+def test_history_rows_carry_everything_needed_for_a_breakdown(desk, feed, clock):
+    feed(ce1=(99.9, 100.0))
+    submit(desk, buy_option())
+    clock.now = clock.now.replace(minute=14)
+    feed(ce1=(79, 79.1))
+    desk.mark()
+    c = web.snapshot(desk)["closed"][0]
+    assert c["gross"] == pytest.approx(c["net"] + c["costs"])
+    assert (c["stop"], c["target"], c["rationale"], c["minutes"]) == (80, 140, "r", 14)

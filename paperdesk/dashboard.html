@@ -109,6 +109,18 @@ dt{font-size:12px;color:var(--mute);margin-top:14px}dd{margin:0;overflow-wrap:an
 .key{display:flex;flex-wrap:wrap;gap:4px 16px;font-size:12px;color:var(--mute)}.key i{display:inline-block;width:16px;border-top:2px solid;margin-right:5px;vertical-align:middle}
 @media (max-width:860px){.trade .plot{height:260px;margin-right:104px}}
 .verdict{display:flex;gap:8px;align-items:baseline;margin-top:4px;max-width:90ch}.verdict .badge{flex:0 0 52px;text-align:center}
+.sum{display:grid;grid-template-columns:repeat(auto-fit,minmax(130px,1fr));gap:1px;background:var(--rule);border:1px solid var(--rule);border-radius:10px;overflow:hidden;margin-bottom:22px}
+.sum>div{background:var(--sheet);padding:12px 16px}.sum .fig{font-size:26px;display:block}
+.breaks{display:grid;grid-template-columns:repeat(auto-fit,minmax(330px,1fr));gap:24px;margin-bottom:26px}
+.breaks table th,.breaks table td{padding:6px 10px 6px 0}.breaks tbody tr{cursor:default}
+.hist{background:var(--sheet);border:1px solid var(--rule);border-left:4px solid var(--up);border-radius:8px;margin-bottom:10px}
+.hist.loss{border-left-color:var(--down)}
+.hist summary{display:flex;flex-wrap:wrap;gap:8px 18px;align-items:center;padding:12px 16px;cursor:pointer;list-style:none}
+.hist summary::-webkit-details-marker{display:none}
+.hist .money{margin-left:auto;text-align:right}.hist .money .fig{font-size:22px;display:block}
+.hist .more{padding:0 16px 16px;border-top:1px solid var(--rule)}
+.calc{display:grid;grid-template-columns:auto auto;justify-content:start;gap:2px 28px;margin:12px 0}
+.calc span:nth-child(even){text-align:right}.calc .total{border-top:1px solid var(--rule);font-weight:700;padding-top:3px}
 </style>
 <link rel="icon" href="data:,">
 </head>
@@ -156,7 +168,7 @@ const ago = s => s == null ? "never" : s < 90 ? s + "s ago" : s < 5400 ? Math.ro
 const store = {get: k => { try { return localStorage.getItem(k); } catch { return null; } }, set: (k, v) => { try { localStorage.setItem(k, v); } catch {} }};
 
 const VIEWS = [["overview", "Today"], ["positions", "Positions"], ["history", "History"], ["decisions", "Decisions"], ["pipeline", "Pipeline"]];
-const ui = {chartDay: "", tab: "trades", date: "all", arch: "paper", node: "claude", view: "overview", q: "", setup: "all", result: "all", kind: "all", sort: ["closed_at", -1], step: 0, paused: false};
+const ui = {product: "all", side: "all", open: {}, chartDay: "", tab: "trades", date: "all", arch: "paper", node: "claude", view: "overview", q: "", setup: "all", result: "all", kind: "all", sort: ["closed_at", -1], step: 0, paused: false};
 let data = null, signature = "", renderedAt = 0, lastCycle = null, live = null, past = null;
 
 function go(view) { location.hash = view; }
@@ -476,27 +488,59 @@ function positions() {
 }
 function historyRows() {
   const q = ui.q.toLowerCase();
-  const rows = data.closed.filter(c => (ui.setup === "all" || c.setup === ui.setup)
+  return data.closed.filter(c => (ui.setup === "all" || c.setup === ui.setup)
+    && (ui.product === "all" || c.trade.product === ui.product) && (ui.side === "all" || c.trade.side === ui.side)
     && (ui.result === "all" || (ui.result === "win" ? c.net > 0 : c.net <= 0))
-    && (!q || [c.setup, c.symbols.join(" "), c.exit_reason, c.lesson, c.outcome].join(" ").toLowerCase().includes(q)));
-  const [key, dir] = ui.sort;
-  return rows.sort((a, b) => (a[key] > b[key] ? 1 : a[key] < b[key] ? -1 : 0) * dir);
+    && (!q || [c.setup, c.trade.name, c.symbols.join(" "), c.rationale, c.lesson, c.outcome].join(" ").toLowerCase().includes(q)));
 }
+const total = (rows, key) => rows.reduce((n, c) => n + c[key], 0);
+
+function summary(rows) {
+  const wins = rows.filter(c => c.net > 0).length;
+  const cell = (label, value, cls) => el("div", {}, el("span", {class: "small mute", text: label}), el("span", {class: "fig " + (cls || ""), text: value}));
+  const none = !rows.length;
+  return el("div", {class: "sum"}, cell("Trades", String(rows.length)), cell("Won / lost", none ? "-" : `${wins} / ${rows.length - wins}`),
+    cell("Gross", none ? "-" : rs(total(rows, "gross")), tone(total(rows, "gross"))), cell("Charges", none ? "-" : rs(-total(rows, "costs")), none ? "" : "down"),
+    cell("Net", none ? "-" : rs(total(rows, "net")), tone(total(rows, "net"))),
+    cell("Average R", none ? "-" : (rows.reduce((n, c) => n + c.net / c.risk, 0) / rows.length).toFixed(2), none ? "" : tone(total(rows, "net"))));
+}
+
+function breakdown(title, rows, keyOf) {
+  const groups = new Map();
+  for (const c of rows) { const k = keyOf(c); groups.set(k, [...(groups.get(k) || []), c]); }
+  return el("div", {}, el("h2", {text: title}), el("div", {class: "scroll"}, el("table", {},
+    el("thead", {}, el("tr", {}, ...["", "Trades", "Won", "Gross", "Charges", "Net"].map(t => el("th", {text: t})))),
+    el("tbody", {}, ...[...groups].map(([name, g]) => el("tr", {}, el("td", {text: name}), el("td", {text: g.length}), el("td", {text: g.filter(c => c.net > 0).length}),
+      el("td", {text: rs(total(g, "gross"))}), el("td", {text: rs(total(g, "costs"))}), el("td", {class: tone(total(g, "net")), text: rs(total(g, "net"))})))))));
+}
+
+function histCard(c) {
+  const lessons = data.lessons.filter(l => l.position_id === c.id);
+  const line = (label, value, cls) => [el("span", {class: cls || "", text: label}), el("span", {class: cls || "", text: value})];
+  const fact = (label, value) => el("div", {}, el("dt", {text: label}), el("dd", {text: value || "-"}));
+  const box = el("details", {class: "hist" + (c.net > 0 ? "" : " loss")},
+    el("summary", {}, el("b", {text: `${c.id}. ${c.trade.name}`}), badges(c.trade),
+      el("span", {class: "small mute", text: `${when(c.opened_at)} to ${c.closed_at.slice(11, 16)}, ${c.minutes} min`}),
+      el("span", {class: "small", text: exitText(c.exit_reason)}),
+      el("span", {class: "money"}, el("span", {class: "fig " + tone(c.net), text: rs(c.net)}), el("span", {class: "small mute", text: `${(c.net / c.risk).toFixed(2)} R`}))),
+    el("div", {class: "more"},
+      el("div", {class: "calc"}, ...line("Quantity", num(c.qty)), ...line("Entry", num(c.entry)), ...line("Exit", num(c.exit)),
+        ...line("Planned stop", num(c.stop)), ...line("Planned target", num(c.target)), ...line("Planned risk", rs(c.risk)),
+        ...line("Gross", rs(c.gross), "total " + tone(c.gross)), ...line("Charges", rs(-c.costs)), ...line("Net", rs(c.net), "total " + tone(c.net))),
+      fact(`Why it was taken (${c.setup})`, c.rationale), fact("What happened", c.outcome || "Not reviewed yet"),
+      fact("Lessons", lessons.map(l => `L${l.id}: ${l.lesson}`).join("\n") || "None logged")));
+  if (ui.open[c.id]) box.setAttribute("open", "");
+  box.addEventListener("toggle", () => { ui.open[c.id] = box.open; });
+  return box;
+}
+
 function historyTable() {
-  const rows = historyRows();
-  if (!rows.length) return empty(data.closed.length ? "No trade matches these filters." : "No closed trades yet.");
-  const cols = [["closed_at", "Closed", c => when(c.closed_at)], ["setup", "Setup", c => c.setup], [null, "Type", c => badges(c.trade)], [null, "Contracts", c => c.symbols.join("  ")], ["qty", "Qty", c => c.qty],
-    ["entry", "Entry", c => num(c.entry)], ["exit", "Exit", c => num(c.exit)], ["costs", "Charges", c => rs(c.costs)], ["net", "Net", c => rs(c.net)], [null, "R", c => (c.net / c.risk).toFixed(2)], ["exit_reason", "Why closed", c => exitText(c.exit_reason)]];
-  const head = el("tr", {}, ...cols.map(([key, label]) => el("th", {}, key ? el("button", {text: label + (ui.sort[0] === key ? (ui.sort[1] > 0 ? " ▲" : " ▼") : ""),
-    onclick: () => { ui.sort = [key, ui.sort[0] === key ? -ui.sort[1] : -1]; paintHistory(); }}) : document.createTextNode(label))));
-  const body = rows.map(c => {
-    const open = () => drawer(`Trade #${c.id}`, [["Contracts", c.symbols.join("  ")], ["Net after charges", rs(c.net)], ["Planned risk", rs(c.risk)], ["Entry → exit", `${num(c.entry)} → ${num(c.exit)}`],
-      ["Type", `${c.trade.product}, ${c.trade.side}, ${c.trade.horizon}`], ["Why closed", exitText(c.exit_reason)], ["Outcome review", c.outcome || "not reviewed yet"], ["Lesson", c.lesson || "not reviewed yet"], ["Opened", when(c.opened_at)], ["Closed", when(c.closed_at)]]);
-    const tr = el("tr", {tabindex: "0", onclick: open}, ...cols.map(([key, , get]) => el("td", {class: key === "net" ? tone(c.net) : null}, get(c))));
-    tr.onkeydown = e => { if (e.key === "Enter") open(); };
-    return tr;
-  });
-  return el("div", {class: "scroll"}, el("table", {}, el("thead", {}, head), el("tbody", {}, ...body)));
+  const rows = historyRows().slice().sort((a, b) => b.closed_at.localeCompare(a.closed_at));
+  if (!data.closed.length) return empty("No closed trades yet.");
+  return el("div", {}, summary(rows),
+    rows.length ? el("div", {class: "breaks"}, breakdown("By type", rows, c => c.trade.product), breakdown("By direction", rows, c => c.trade.side),
+      breakdown("By setup", rows, c => c.setup), breakdown("By how it ended", rows, c => exitText(c.exit_reason).split(":")[0])) : null,
+    el("h2", {text: "Every trade (click for the breakdown)"}), ...(rows.length ? rows.map(histCard) : [empty("No trade matches these filters.")]));
 }
 function paintHistory() { const box = $("rows"); if (box) box.replaceChildren(historyTable()); }
 
@@ -538,7 +582,10 @@ function history_() {
       el("div", {text: l.lesson}), l.outcome ? el("div", {class: "small mute", text: l.outcome}) : null))
       : [empty("No lessons yet.")])];
   }
-  return [head, el("div", {class: "filters"}, search("Search setup, contract, lesson", paintHistory),
+  const options = (key, all) => [["all", all], ...[...new Set(data.closed.map(c => c.trade[key]))].map(v => [v, v])];
+  return [head, el("div", {class: "filters"}, search("Search name, setup, lesson", paintHistory),
+      select("product", "Type", ui.product, options("product", "All types"), v => { ui.product = v; paintHistory(); }),
+      select("side", "Direction", ui.side, options("side", "All directions"), v => { ui.side = v; paintHistory(); }),
       select("setup", "Setup", ui.setup, [["all", "All setups"], ...setups.map(([s]) => [s, s])], v => { ui.setup = v; paintHistory(); }),
       select("result", "Result", ui.result, [["all", "Wins and losses"], ["win", "Wins"], ["loss", "Losses"]], v => { ui.result = v; paintHistory(); })),
     el("div", {id: "rows"}, historyTable())];
