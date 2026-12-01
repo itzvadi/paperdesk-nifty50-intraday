@@ -21,7 +21,7 @@ stops are not watched.
 `live est` (equity only) uses the Yahoo price.
 
 ## Dashboard
-`.venv/bin/paperdesk web` then open http://127.0.0.1:8600. Read-only, this Mac only. Views: Today, Positions, History, Decisions, Pipeline. The NIFTY chart refreshes every 10 seconds from Yahoo
+`.venv/bin/paperdesk web` then open http://127.0.0.1:8600. Read-only, this Mac only. Views: Overview (positions, trades, charts, activity), Positions, History, Decisions, Pipeline. The NIFTY chart refreshes every 10 seconds from Yahoo
 (unofficial, display only). Fills, stops and decisions use Kite prices fetched each cycle.
 
 ## How it works

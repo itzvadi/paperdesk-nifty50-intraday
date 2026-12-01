@@ -362,9 +362,9 @@ class Desk:
         net = round(self._gross(legs, qty) - costs, 2)
         exit_value = self._value(legs, "exit")
         with self.db:
-            self.db.execute("UPDATE positions SET status='closed', closed_at=?, exit=?, costs=?, net=?, exit_reason=? "
+            self.db.execute("UPDATE positions SET status='closed', closed_at=?, exit=?, costs=?, net=?, exit_reason=?, legs=? "
                             "WHERE id=? AND status='open'",
-                            (self.now().isoformat(), exit_value, costs, net, reason, p["id"]))
+                            (self.now().isoformat(), exit_value, costs, net, reason, json.dumps(legs), p["id"]))
         return {"position_id": p["id"], "reason": reason, "exit": exit_value, "costs": costs, "net": net}
 
     def _trigger(self, p, legs) -> str | None:

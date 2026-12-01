@@ -33,6 +33,47 @@ def describe(structure: str, underlying: str, horizon: str, legs: list[dict]) ->
     return {"product": product, "side": side, "horizon": horizon.capitalize(), "name": underlying}
 
 
+def book(desk, quotes: dict, since: str) -> tuple[list, float, list]:
+    """Zerodha-style view: one row per contract (open now or closed today), the charges on them, and every fill."""
+    rows, fills, charges = [], [], 0.0
+    for p in desk.db.execute("SELECT * FROM positions ORDER BY status DESC, id"):
+        legs = json.loads(p["legs"])
+        is_open = p["status"] == "open"
+        product = "NRML" if p["horizon"] == "positional" else "MIS"
+        today = is_open or p["closed_at"][:10] == since
+        for x in legs:
+            name, qty, sign = x["symbol"].split(":")[1], p["qty"], x["sign"]
+            buy, sell = ("BUY", "SELL") if sign > 0 else ("SELL", "BUY")
+            fills.append({"ts": p["opened_at"], "side": buy, "instrument": name, "product": product, "qty": qty,
+                          "price": x["entry"], "trade": p["id"]})
+            exit_price = x.get("exit") if not is_open else None
+            if not is_open:
+                exit_price = exit_price if exit_price is not None else p["exit"]  # single leg closed before legs kept exits
+                fills.append({"ts": p["closed_at"], "side": sell, "instrument": name, "product": product, "qty": qty,
+                              "price": exit_price, "trade": p["id"]})
+            if not today:
+                continue
+            q = quotes.get(x["symbol"])
+            if is_open and q:
+                slip = desk._slip(x["kind"])
+                mark = round(q["bid"] * (1 - slip) if sign > 0 else q["ask"] * (1 + slip), 2)
+            else:
+                mark = exit_price
+            rows.append({"trade": p["id"], "product": product, "instrument": name, "open": is_open,
+                         "qty": sign * qty if is_open else 0, "avg": x["entry"], "ltp": q["last"] if q else None,
+                         "exit": mark, "pnl": 0.0 if mark is None else round(sign * (mark - x["entry"]) * qty, 2),
+                         "setup": p["setup"]})
+        if today:
+            if not is_open:
+                charges += p["costs"]
+            elif all(quotes.get(x["symbol"]) for x in legs):
+                for x in legs:
+                    q, slip = quotes[x["symbol"]], desk._slip(x["kind"])
+                    x["exit"] = round(q["bid"] * (1 - slip) if x["sign"] > 0 else q["ask"] * (1 + slip), 2)
+                charges += p["entry_costs"] + desk._costs(legs, p["qty"], "exit")
+    return rows, round(charges, 2), sorted(fills, key=lambda f: f["ts"], reverse=True)  # newest first, legs in order
+
+
 def snapshot(desk) -> dict:
     now = desk.now()
     quotes = {r["symbol"]: json.loads(r["data"]) for r in desk.db.execute("SELECT * FROM quotes")}
@@ -132,11 +173,14 @@ def snapshot(desk) -> dict:
     entries = desk.db.execute("SELECT COUNT(*) FROM positions WHERE opened_at>=?", (now.date().isoformat(),)).fetchone()[0]
     limits = [{"name": n, "used": u, "limit": m, "unit": unit} for n, u, m, unit in (
         ("Open risk", round(sum(p["risk"] for p in positions)), pct("max_open_risk_pct"), "rs"),
+        ("Capital used", round(desk.db.execute("SELECT COALESCE(SUM(capital_used),0) FROM positions WHERE status='open'").fetchone()[0]),
+         pct("max_capital_used_pct"), "rs"),
         ("Daily loss", round(max(0, -day)), pct("daily_loss_limit_pct"), "rs"),
         ("Weekly loss", round(max(0, -week)), pct("weekly_loss_limit_pct"), "rs"),
         ("Open positions", len(positions), r["max_positions"], ""),
         ("Entries today", entries, r["max_entries_per_day"], ""))]
-    return {"limits": limits, "lessons": desk.lessons(500), "watcher_age_seconds": watcher_age, "candles": [dict(b) for b in bars], "levels": levels, "nifty_change_pct": change,
+    book_rows, book_charges, fills = book(desk, quotes, today.isoformat())
+    return {"book": book_rows, "book_charges": book_charges, "fills": fills, "limits": limits, "lessons": desk.lessons(500), "watcher_age_seconds": watcher_age, "candles": [dict(b) for b in bars], "levels": levels, "nifty_change_pct": change,
             "min_sample": MIN_SAMPLE, "days": [days[k] for k in sorted(days, reverse=True)],
             "time": now.isoformat(timespec="seconds"), "capital": desk.cfg["account"]["capital"],
             "halted": halt.read_text() if halt.exists() else None, "day_pnl": round(day, 2), "week_pnl": round(week, 2), "realised": realised, "unrealised": unrealised,

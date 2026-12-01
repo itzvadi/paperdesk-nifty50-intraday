@@ -121,6 +121,12 @@ dt{font-size:12px;color:var(--mute);margin-top:14px}dd{margin:0;overflow-wrap:an
 .hist .more{padding:0 16px 16px;border-top:1px solid var(--rule)}
 .calc{display:grid;grid-template-columns:auto auto;justify-content:start;gap:2px 28px;margin:12px 0}
 .calc span:nth-child(even){text-align:right}.calc .total{border-top:1px solid var(--rule);font-weight:700;padding-top:3px}
+.kite{background:var(--sheet);border:1px solid var(--rule);border-radius:8px}
+.kite table th{font-weight:500}.kite th,.kite td{padding:11px 14px}.kite .num{text-align:right}
+.kite tbody tr.sel{background:var(--wash)}.kite tbody tr.closed td{color:var(--mute)}
+.kite tfoot td{border-bottom:0;font-weight:600}
+.prod{font-size:11px;font-weight:600;border-radius:3px;padding:2px 6px;background:var(--wash);color:var(--cobalt)}
+.prod.BUY{color:var(--cobalt)}.prod.SELL{color:var(--down)}
 </style>
 <link rel="icon" href="data:,">
 </head>
@@ -167,8 +173,8 @@ const when = ts => ts ? new Date(ts).toLocaleString("en-IN", {day: "2-digit", mo
 const ago = s => s == null ? "never" : s < 90 ? s + "s ago" : s < 5400 ? Math.round(s / 60) + " min ago" : Math.round(s / 3600) + " h ago";
 const store = {get: k => { try { return localStorage.getItem(k); } catch { return null; } }, set: (k, v) => { try { localStorage.setItem(k, v); } catch {} }};
 
-const VIEWS = [["overview", "Today"], ["positions", "Positions"], ["history", "History"], ["decisions", "Decisions"], ["pipeline", "Pipeline"]];
-const ui = {product: "all", side: "all", open: {}, chartDay: "", tab: "trades", date: "all", arch: "paper", node: "claude", view: "overview", q: "", setup: "all", result: "all", kind: "all", sort: ["closed_at", -1], step: 0, paused: false};
+const VIEWS = [["overview", "Overview"], ["positions", "Positions"], ["history", "History"], ["decisions", "Decisions"], ["pipeline", "Pipeline"]];
+const ui = {board: "positions", sel: null, product: "all", side: "all", open: {}, chartDay: "", tab: "trades", date: "all", arch: "paper", node: "claude", view: "overview", q: "", setup: "all", result: "all", kind: "all", sort: ["closed_at", -1], step: 0, paused: false};
 let data = null, signature = "", renderedAt = 0, lastCycle = null, live = null, past = null;
 
 function go(view) { location.hash = view; }
@@ -450,7 +456,7 @@ function paintTrades() {
   }
 }
 
-function overview() {
+function marketView() {
   const r = data.report, spot = liveSpot(), chg = liveChange();
   const quote = (label, q, extra) => el("div", {class: extra || ""}, el("span", {class: "small mute", text: label}),
     el("span", {class: "fig", text: q ? num(q.last) : "-"}));
@@ -465,7 +471,6 @@ function overview() {
   });
   const stat = (label, value, cls) => el("div", {}, el("span", {class: "small mute", text: label}), el("span", {class: "fig " + (cls || ""), text: value}));
   return [
-    data.positions.length ? el("div", {class: "page"}, el("h2", {text: "Open trades"}), ...openTrades()) : null,
     el("div", {class: "quotes"}, lead, quote("Bank Nifty", data.market["NSE:NIFTY BANK"]), quote("India VIX", data.market["NSE:INDIA VIX"]),
       el("div", {class: "day"}, el("span", {class: "small mute", text: "Day P&L after charges"}), el("span", {class: "fig " + tone(data.day_pnl), style: "font-size:36px", text: rs(data.day_pnl)}),
         el("span", {class: "small mute", text: `Booked ${rs(data.realised)}, open ${rs(data.unrealised)}${data.positions.length ? ", price checked " + ago(Math.max(...data.positions.map(p => p.age_seconds ?? 0))) : ""}`}))),
@@ -482,10 +487,66 @@ function overview() {
   ];
 }
 
-function positions() {
-  if (!data.positions.length) return [el("div", {class: "page"}, panel("Open positions", empty("Flat. A position appears here when the desk fills a trade.")))];
-  return [el("div", {class: "page"}, ...openTrades())];
+function positionTable() {
+  const rows = data.book;
+  if (!rows.length) return empty("No positions today.");
+  if (!data.positions.some(p => p.id === ui.sel)) ui.sel = data.positions[0]?.id ?? null;
+  const gross = rows.reduce((n, r) => n + r.pnl, 0);
+  const heads = [["Product"], ["Instrument"], ["Qty.", 1], ["Avg.", 1], ["LTP", 1], ["Exit now / at", 1], ["P&L", 1], ["Chg.", 1]];
+  const body = rows.map(r => {
+    const chg = r.exit == null ? null : (r.exit / r.avg - 1) * 100;  // price change; P&L column carries the direction
+    const open = () => { if (r.open) { ui.sel = r.trade; render(); } else go("history"); };
+    const tr = el("tr", {tabindex: "0", class: (r.open ? "" : "closed") + (r.open && r.trade === ui.sel ? " sel" : ""), onclick: open,
+      title: r.open ? "Show this trade's chart" : "Closed. Open History for the breakdown"},
+      el("td", {}, el("span", {class: "prod", text: r.product})),
+      el("td", {}, el("b", {text: r.instrument}), el("span", {class: "small mute", text: `  trade ${r.trade}${r.setup === "system-test" ? ", system test" : ""}`})),
+      el("td", {class: "num " + tone(r.qty), text: num(r.qty)}), el("td", {class: "num", text: num(r.avg)}), el("td", {class: "num", text: num(r.ltp)}),
+      el("td", {class: "num", text: num(r.exit)}), el("td", {class: "num " + tone(r.pnl), text: num(r.pnl)}),
+      el("td", {class: "num", text: chg == null ? "-" : `${chg > 0 ? "+" : ""}${chg.toFixed(2)}%`}));
+    tr.onkeydown = e => { if (e.key === "Enter") open(); };
+    return tr;
+  });
+  const foot = (label, value, cls) => el("tr", {}, el("td", {colspan: "6", class: "num", text: label}), el("td", {class: "num " + (cls || ""), text: value}), el("td", {}));
+  return el("div", {}, el("div", {class: "kite scroll"}, el("table", {},
+    el("thead", {}, el("tr", {}, ...heads.map(([t, right]) => el("th", {class: right ? "num" : null, text: t})))),
+    el("tbody", {}, ...body),
+    el("tfoot", {}, foot("Total P&L before charges", num(Math.round(gross * 100) / 100), tone(gross)), foot("Charges, estimated for open positions", num(-data.book_charges)),
+      foot("Net", num(Math.round((gross - data.book_charges) * 100) / 100), tone(gross - data.book_charges))))),
+    el("p", {class: "small mute", text: data.positions.length ? `Kite prices checked ${ago(Math.max(...data.positions.map(p => p.age_seconds ?? 0)))}. P&L uses the price you could exit at, with slippage.` : "All positions are closed."}));
 }
+function selectedChart() {
+  const p = data.positions.find(x => x.id === ui.sel);
+  return p ? el("div", {class: "block"}, tradeCard(p)) : null;
+}
+function fillsTable() {
+  if (!data.fills.length) return empty("No fills yet.");
+  return el("div", {class: "kite scroll"}, el("table", {},
+    el("thead", {}, el("tr", {}, ...["Time", "Type", "Instrument", "Product", "Qty.", "Avg. price", "Trade"].map((t, i) => el("th", {class: i > 3 && i < 6 ? "num" : null, text: t})))),
+    el("tbody", {}, ...data.fills.map(f => el("tr", {}, el("td", {text: when(f.ts)}), el("td", {}, el("span", {class: "prod " + f.side, text: f.side})),
+      el("td", {}, el("b", {text: f.instrument})), el("td", {text: f.product}), el("td", {class: "num", text: num(f.qty)}),
+      el("td", {class: "num", text: num(f.price)}), el("td", {text: f.trade}))))));
+}
+function positions() {
+  return [el("div", {class: "page"}, positionTable()), selectedChart()];
+}
+
+function overview() {
+  const used = Object.fromEntries(data.limits.map(l => [l.name, l]));
+  const cell = (label, value, note, cls) => el("div", {}, el("span", {class: "small mute", text: label}), el("span", {class: "fig " + (cls || ""), text: value}), el("span", {class: "small mute", text: note}));
+  const of = name => `of ${used[name].unit === "rs" ? rs(used[name].limit) : used[name].limit}`;
+  const head = el("div", {class: "sum page"},
+    cell("Day P&L after charges", rs(data.day_pnl), `booked ${rs(data.realised)}, open ${rs(data.unrealised)}`, tone(data.day_pnl)),
+    cell("Open positions", String(used["Open positions"].used), of("Open positions")),
+    cell("Capital used", rs(used["Capital used"].used), of("Capital used")),
+    cell("At risk", rs(used["Open risk"].used), of("Open risk")),
+    cell("Entries today", String(used["Entries today"].used), of("Entries today")));
+  const tabbar = tabs("board", [["positions", `Positions (${data.positions.length})`], ["fills", `Trades (${data.fills.length})`], ["charts", "Charts"], ["activity", "Activity"]]);
+  if (ui.board === "fills") return [head, tabbar, fillsTable()];
+  if (ui.board === "charts") return [head, tabbar, ...openTrades(), ...marketView().slice(0, 3)];
+  if (ui.board === "activity") return [head, tabbar, ...marketView().slice(3)];
+  return [head, tabbar, positionTable(), selectedChart()];
+}
+
 function historyRows() {
   const q = ui.q.toLowerCase();
   return data.closed.filter(c => (ui.setup === "all" || c.setup === ui.setup)
