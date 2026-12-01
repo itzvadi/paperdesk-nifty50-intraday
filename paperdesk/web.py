@@ -1,5 +1,6 @@
 """Read-only dashboard on 127.0.0.1. It shows the desk; it cannot trade, halt or change anything."""
 import json
+import re
 from datetime import datetime, timedelta
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
@@ -13,6 +14,14 @@ PAGE = Path(__file__).with_name("dashboard.html")
 NIFTY_TOKEN = 256265
 LOCAL_HOSTS = ("127.0.0.1", "localhost")
 ESTIMATE_MAX_AGE = 180  # seconds; an older Yahoo price is not shown
+
+
+FNO_WORDS = re.compile(r"F&O|\bfutures?\b|\boption|\bspread|premium|system.test|\bstrike|\bexpiry", re.IGNORECASE)
+
+
+def without_fno(text: str) -> str:
+    """Drop the sentences of an older note that talk about F&O. The stored note is not changed."""
+    return " ".join(x for x in re.split(r"(?<=[.;])\s+", text) if not FNO_WORDS.search(x))
 
 
 def _age(now: datetime, ts: str) -> int:
@@ -127,7 +136,6 @@ def snapshot(desk) -> dict:
     fno = desk.cfg["scope"]["fno"]
     old = [] if fno else desk.db.execute("SELECT id, status, net FROM positions WHERE structure<>'EQ'").fetchall()
     hidden = {r["id"] for r in old}
-    hidden_fno = {"trades": len(old), "net": round(sum(r["net"] or 0 for r in old), 2)}
     positions = []
     for p in (p for p in desk._open_rows() if p["id"] not in hidden):
         legs = json.loads(p["legs"])
@@ -179,7 +187,8 @@ def snapshot(desk) -> dict:
                                       if fno or d.get("structure") == "EQ"
                                       or (d["action"] == "close" and d.get("position_id") not in hidden)]})
         if not fno:
-            decisions[-1]["fno"] = ""
+            d = decisions[-1]
+            d.update(fno="", market_view=without_fno(d["market_view"]), equity=without_fno(d["equity"]))
         if spot:
             nifty.append({"ts": r["ts"], "price": spot["last"]})
 
@@ -188,6 +197,8 @@ def snapshot(desk) -> dict:
         "(SELECT MAX(substr(ts,1,10)) FROM candles WHERE token=? AND interval='5minute') ORDER BY ts",
         (NIFTY_TOKEN, NIFTY_TOKEN)).fetchall()
     levels = json.loads(rows[0]["payload"]).get("levels", []) if rows else []
+    if not fno:
+        levels = [x for x in levels if not FNO_WORDS.search(x["label"])]
     spot = quotes.get("NSE:NIFTY 50")
     prev = desk.db.execute("SELECT close FROM candles WHERE token=? AND interval='day' AND substr(ts,1,10)<? "
                            "ORDER BY ts DESC LIMIT 1", (NIFTY_TOKEN, now.date().isoformat())).fetchone()
@@ -236,14 +247,14 @@ def snapshot(desk) -> dict:
         ("Open risk", round(sum(p["risk"] for p in positions)), pct("max_open_risk_pct"), "rs"),
         ("Capital used", round(desk.db.execute("SELECT COALESCE(SUM(capital_used),0) FROM positions WHERE status='open'").fetchone()[0]),
          pct("max_capital_used_pct"), "rs"),
-        ("Daily loss", round(max(0, -gate_day)), pct("daily_loss_limit_pct"), "rs"),
-        ("Weekly loss", round(max(0, -gate_week)), pct("weekly_loss_limit_pct"), "rs"),
+        ("Daily loss", round(max(0, -day)), pct("daily_loss_limit_pct") - round(max(0, day - gate_day)), "rs"),
+        ("Weekly loss", round(max(0, -week)), pct("weekly_loss_limit_pct") - round(max(0, week - gate_week)), "rs"),
         ("Open positions", len(positions), r["max_positions"], ""),
         ("Entries today", entries, r["max_entries_per_day"], ""))]
     book_rows, book_charges, fills = book(desk, quotes, today.isoformat(), hidden)
     rules = {**{k: r[k] for k in ("min_reward_risk", "risk_per_trade_pct")},
              **{k: desk.cfg["market"][k] for k in ("no_entry_after", "square_off")}}
-    return {"rules": rules, "book": book_rows, "book_charges": book_charges, "fills": fills, "limits": limits, "lessons": [x for x in desk.lessons(500) if x["position_id"] not in hidden], "fno": fno, "hidden_fno": hidden_fno, "watcher_age_seconds": watcher_age, "candles": [dict(b) for b in bars], "levels": levels, "nifty_change_pct": change,
+    return {"rules": rules, "book": book_rows, "book_charges": book_charges, "fills": fills, "limits": limits, "lessons": [x for x in desk.lessons(500) if x["position_id"] not in hidden], "fno": fno, "watcher_age_seconds": watcher_age, "candles": [dict(b) for b in bars], "levels": levels, "nifty_change_pct": change,
             "universe": ["NIFTY", "BANKNIFTY", *desk.cfg["universe"]["equities"]], "min_sample": MIN_SAMPLE, "days": [days[k] for k in sorted(days, reverse=True)],
             "time": now.isoformat(timespec="seconds"), "capital": desk.cfg["account"]["capital"],
             "halted": halt.read_text() if halt.exists() else None, "day_pnl": round(day, 2), "week_pnl": round(week, 2), "realised": realised, "unrealised": unrealised,

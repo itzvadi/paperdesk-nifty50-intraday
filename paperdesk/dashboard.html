@@ -238,12 +238,12 @@ function lineChart(points, key, format, emptyText) {
   return el("div", {}, box, el("div", {class: "row k"}, el("span", {text: when(points[0].ts)}), el("span", {text: `low ${format(lo)} · high ${format(hi)}`}), el("span", {text: when(points.at(-1).ts)})));
 }
 
-const PRODUCT = {EQ: "Equity intraday", FUT: "Futures", OPTION: "Option", SPREAD: "Option spread"};
+const PRODUCT = {EQ: "Equity intraday"};
 const actionText = a => {
   const res = a.result || {}, name = s => (s || "").split(":").pop();
   let what;
   if (a.action === "close") what = `Close position ${a.position_id}`;
-  else if (a.structure === "SPREAD") what = `Open ${PRODUCT.SPREAD}: buy ${name(a.buy)}, sell ${name(a.sell)}`;
+  else if (a.structure === "SPREAD") what = `Open spread: buy ${name(a.buy)}, sell ${name(a.sell)}`;
   else what = `Open ${PRODUCT[a.structure] || a.structure}: ${a.structure === "OPTION" ? "buy" : a.side === "SELL" ? "short" : "long"} ${name(a.symbol)}`;
   const outcome = res.status === "filled" ? `filled ${res.qty} at ${num(res.entry)}, risk ${rs(res.risk)}` : res.status || "?";
   return `${what}: ${outcome}${res.reasons && res.reasons.length ? " (" + res.reasons.join("; ") + ")" : ""}`;
@@ -690,8 +690,7 @@ function gateStrip() {
 function overview() {
   const head = el("div", {class: "page"}, el("div", {class: "hero"}, el("span", {class: "mute", text: "Day P&L after charges"}),
     el("span", {class: "fig " + tone(data.day_pnl), text: rs(data.day_pnl)}),
-    el("span", {class: "mute small", text: `booked ${rs(data.realised)}, open ${rs(data.unrealised)}`})), gateStrip(),
-    data.hidden_fno.trades ? el("p", {class: "small mute", text: `Equity only. ${data.hidden_fno.trades} earlier F&O test trades (net ${rs(data.hidden_fno.net)}) are archived and not shown; the loss limits above still count them.`}) : null);
+    el("span", {class: "mute small", text: `booked ${rs(data.realised)}, open ${rs(data.unrealised)}`})), gateStrip());
   const tabbar = tabs("board", [["positions", `Active (${data.positions.length})`], ["closed", `Closed (${closedToday().length})`], ["fills", `Fills (${data.fills.length})`], ["index", "NIFTY chart"]]);
   if (ui.board === "closed") return [head, tabbar, closedTable()];
   if (ui.board === "fills") return [head, tabbar, fillsTable()];
@@ -863,7 +862,7 @@ const PRODUCTION_NEEDS = [
   "A static IP registered with Zerodha for API orders (Zerodha support, in force since 1 April 2026).",
   "Press reports say an NSE circular of 20 November 2026 limits static IP access to retail traders who code their own system. I have not read the circular itself; confirm with Zerodha.",
   "Kite Connect (500 rupees a month), a daily manual Zerodha login, and market orders with price protection.",
-  "Equity intraday only. F&O is out of scope."];
+  "Equity intraday only."];
 
 function diagram(arch) {
   const W = 180, H = 60;
