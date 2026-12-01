@@ -32,7 +32,10 @@ def instrument(sym, kind, strike=0, expiry="2026-12-08", lot=65, name="NIFTY"):
 
 @pytest.fixture
 def cfg():
-    return tomllib.loads((ROOT / "config.toml").read_text())
+    c = tomllib.loads((ROOT / "config.toml").read_text())
+    # Rules are tested against fixed numbers, so changing the live limits does not change the tests.
+    c["risk"].update(max_open_risk_pct=4.0, max_positions=4, max_entries_per_day=6, max_capital_used_pct=60.0)
+    return c
 
 
 @pytest.fixture
