@@ -8,6 +8,7 @@ touched and reversed between cycles.
 
 | Date | Time | Symbol | What happened | Estimated cost |
 |---|---|---|---|---|
+| 2026-12-01 | 12:09 | RELIANCE | Stop 1374.6 filled at 1375.78 during a fast spike, about 8 s after the watcher alert; delay was small, so a feed would help little | about 170 |
 
 Not counted: 2026-12-01 BSE breakout at 4,155.5 was rejected on reward:risk. It was checked about 30 seconds
 after the candle closed, so delay was small. A pullback to 4,148-4,150 is still being watched.
