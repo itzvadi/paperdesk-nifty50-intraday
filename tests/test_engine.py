@@ -195,7 +195,7 @@ def test_unreviewed_closed_trade_blocks_the_next_entry(desk, feed):
     feed(ce1=(99.9, 100.0))
     assert "review" in reasons(submit(desk, buy_option(), cycle="c2"))
     desk.review(1, "stopped out", "do not buy breakouts into resistance")
-    assert submit(desk, buy_option(), cycle="c3")[0]["status"] == "filled"
+    assert submit(desk, buy_option(lessons_applied=["L1: respected"]), cycle="c3")[0]["status"] == "filled"
 
 
 def test_lessons_are_returned_with_state(desk, feed):

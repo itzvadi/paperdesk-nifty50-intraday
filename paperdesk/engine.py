@@ -1,6 +1,7 @@
 """The deterministic desk: risk rules, simulated fills, ledger. It has no path to a broker."""
 import json
 import math
+import re
 import sqlite3
 from datetime import date, datetime, time, timedelta, timezone
 from pathlib import Path
@@ -26,6 +27,8 @@ CREATE TABLE IF NOT EXISTS positions(id INTEGER PRIMARY KEY, status TEXT, struct
   closed_at TEXT, exit REAL, costs REAL, net REAL, exit_reason TEXT);
 CREATE TABLE IF NOT EXISTS reviews(position_id INTEGER PRIMARY KEY, ts TEXT, setup TEXT, net REAL,
   outcome TEXT, lesson TEXT);
+CREATE TABLE IF NOT EXISTS lessons(id INTEGER PRIMARY KEY, ts TEXT, position_id INTEGER, setup TEXT,
+  stage TEXT, lesson TEXT);
 """
 
 
@@ -219,6 +222,11 @@ class Desk:
             plan = self._plan_spread(d)
         else:
             plan = self._plan_single(d)
+        cited = {int(m.group(1)) for m in (re.match(r"\s*L(\d+)\b", x) for x in d.lessons_applied) if m}
+        missing = [x for x in self.required_lessons(d.setup) if x["id"] not in cited]
+        if missing:
+            raise Reject("read the lessons first and cite each in lessons_applied: "
+                         + " | ".join(f"L{x['id']} {x['lesson']}" for x in missing))
         legs, qty = plan["legs"], plan["qty"]
         entry_costs = self._costs(legs, qty, "entry")
         with self.db:
@@ -456,9 +464,30 @@ class Desk:
         with self.db:
             self.db.execute("INSERT OR REPLACE INTO reviews VALUES(?,?,?,?,?,?)",
                             (position_id, self.now().isoformat(), p["setup"], p["net"], outcome, lesson))
+        self.add_lesson(position_id, lesson)
+
+    def add_lesson(self, position_id: int, lesson: str) -> int:
+        """A lesson from any trade, open or closed."""
+        p = self.db.execute("SELECT setup, status FROM positions WHERE id=?", (position_id,)).fetchone()
+        if not p:
+            raise ValueError(f"no trade {position_id}")
+        if not lesson.strip():
+            raise ValueError("lesson text is required")
+        with self.db:
+            cur = self.db.execute("INSERT INTO lessons(ts, position_id, setup, stage, lesson) VALUES(?,?,?,?,?)",
+                                  (self.now().isoformat(), position_id, p["setup"], p["status"], lesson.strip()))
+        return cur.lastrowid
 
     def lessons(self, limit=30) -> list[dict]:
-        return [dict(r) for r in self.db.execute("SELECT * FROM reviews ORDER BY position_id DESC LIMIT ?", (limit,))]
+        return [dict(r) for r in self.db.execute(
+            "SELECT l.*, r.outcome, p.net FROM lessons l JOIN positions p ON p.id=l.position_id "
+            "LEFT JOIN reviews r ON r.position_id=l.position_id AND l.stage='closed' ORDER BY l.id DESC LIMIT ?", (limit,))]
+
+    def required_lessons(self, setup: str) -> list[dict]:
+        """What a new entry must cite: every lesson on this setup, plus the three most recent of any kind."""
+        rows = self.db.execute("SELECT id, setup, lesson FROM lessons WHERE setup=? OR id IN "
+                               "(SELECT id FROM lessons ORDER BY id DESC LIMIT 3) ORDER BY id", (setup,))
+        return [dict(r) for r in rows]
 
     def halt(self, reason: str) -> None:
         (self.dir / "HALT").write_text(reason or "halted")

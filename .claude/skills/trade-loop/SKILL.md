@@ -31,6 +31,10 @@ nothing more: run this cycle, price from Kite, and let `mark` decide exits. A le
      `[universe] equities`, then `.venv/bin/paperdesk screen`. For the 2 or 3 best candidates only, check
      `mode=historical` 15minute, then re-quote them just before submitting.
 4. **Exits.** `.venv/bin/paperdesk mark`.
+   **Lessons are in the database.** Run `.venv/bin/paperdesk lessons` before any entry. A new trade must cite, in
+   `lessons_applied`, every lesson on its setup plus the three newest, each as `"L<id>: how this entry respects it"`;
+   the engine rejects it otherwise. Cite honestly: if the entry breaks a lesson, do not enter.
+   Log a lesson whenever a trade teaches one, even while open: `.venv/bin/paperdesk lesson <trade id> "..."`.
 5. **Review every unreviewed closed trade** before any new entry:
    `.venv/bin/paperdesk review ID --outcome "<what happened vs plan>" --lesson "<one testable change or repeat>"`
    Be specific and honest. Separate bad process from bad luck. Costs count.

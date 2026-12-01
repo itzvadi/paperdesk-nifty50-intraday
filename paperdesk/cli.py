@@ -25,11 +25,12 @@ def open_desk() -> Desk:
 
 def append_journal(lessons: list[dict], position_id: int) -> None:
     """Human-readable copy of the lesson; the database stays the source of truth."""
-    r = next(x for x in lessons if x["position_id"] == position_id)
+    r = next(x for x in lessons if x["position_id"] == position_id)  # newest first
     JOURNAL.parent.mkdir(parents=True, exist_ok=True)
     with JOURNAL.open("a") as f:
-        f.write(f"\n## #{r['position_id']} {r['setup']} ({r['ts'][:10]}) net {r['net']:.0f}\n"
-                f"- Outcome: {r['outcome']}\n- Lesson: {r['lesson']}\n")
+        result = "still open" if r["net"] is None else f"net {r['net']:.0f}"
+        f.write(f"\n## #{r['position_id']} {r['setup']} ({r['ts'][:10]}) {result}\n"
+                + (f"- Outcome: {r['outcome']}\n" if r.get("outcome") else "") + f"- Lesson L{r['id']}: {r['lesson']}\n")
 
 
 def main(argv=None) -> int:
@@ -44,6 +45,10 @@ def main(argv=None) -> int:
     rv.add_argument("position_id", type=int)
     rv.add_argument("--outcome", required=True)
     rv.add_argument("--lesson", required=True)
+    ls = sub.add_parser("lesson", help="log a lesson on any trade")
+    ls.add_argument("position_id", type=int)
+    ls.add_argument("text")
+    sub.add_parser("lessons")
     sub.add_parser("halt").add_argument("reason", nargs="?", default="halted by user")
     a = ap.parse_args(argv)
     if a.cmd == "watch":
@@ -79,6 +84,11 @@ def main(argv=None) -> int:
             desk.review(a.position_id, a.outcome, a.lesson)
             append_journal(desk.lessons(1000), a.position_id)
             out = {"reviewed": a.position_id}
+        elif a.cmd == "lesson":
+            out = {"lesson_id": desk.add_lesson(a.position_id, a.text)}
+            append_journal(desk.lessons(1000), a.position_id)
+        elif a.cmd == "lessons":
+            out = desk.lessons(1000)
         elif a.cmd == "halt":
             desk.halt(a.reason)
             out = {"halted": a.reason}

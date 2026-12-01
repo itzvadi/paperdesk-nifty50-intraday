@@ -527,14 +527,16 @@ function history_() {
   const setups = Object.entries(data.report.by_setup), max = Math.max(1, ...setups.map(([, s]) => Math.abs(s.net)));
   const bars = setups.map(([name, s]) => el("div", {class: "hbar"}, el("span", {text: `${name} (${s.trades})`}),
     el("span", {}, el("div", {style: `width:${Math.abs(s.net) / max * 100}%;background:var(--${s.net >= 0 ? "up" : "down"})`})), el("span", {class: tone(s.net), text: rs(s.net)})));
-  const head = tabs("tab", [["trades", `Trades (${data.closed.length})`], ["days", `By day (${data.days.length})`], ["lessons", "Lessons"], ["performance", "Performance"]]);
+  const head = tabs("tab", [["trades", `Trades (${data.closed.length})`], ["days", `By day (${data.days.length})`], ["lessons", `Lessons (${data.lessons.length})`], ["performance", "Performance"]]);
   if (ui.tab === "days") return [head, dayTable()];
   if (ui.tab === "performance") return [head, el("div", {class: "cols"}, panel("Cumulative net after charges", lineChart(data.equity, "net", rs, "Needs at least two closed trades.")),
     panel("Net by setup", ...(bars.length ? bars : [empty("No closed trades yet.")])))];
   if (ui.tab === "lessons") {
-    const rows = data.closed.filter(c => c.lesson);
-    return [head, ...(rows.length ? rows.map(c => el("div", {class: "position"}, el("div", {class: "row"}, el("b", {text: `Trade ${c.id}: ${c.setup}`}), el("b", {class: tone(c.net), text: rs(c.net)})),
-      el("div", {text: c.lesson}), el("div", {class: "small mute", text: c.outcome}))) : [empty("No lessons yet. One is written after every closed trade.")])];
+    return [head, ...(data.lessons.length ? data.lessons.map(l => el("div", {class: "position"},
+      el("div", {class: "row"}, el("b", {text: `L${l.id}, trade ${l.position_id}: ${l.setup}`}),
+        el("span", {class: "small mute", text: `${when(l.ts)}, logged while ${l.stage}`})),
+      el("div", {text: l.lesson}), l.outcome ? el("div", {class: "small mute", text: l.outcome}) : null))
+      : [empty("No lessons yet.")])];
   }
   return [head, el("div", {class: "filters"}, search("Search setup, contract, lesson", paintHistory),
       select("setup", "Setup", ui.setup, [["all", "All setups"], ...setups.map(([s]) => [s, s])], v => { ui.setup = v; paintHistory(); }),
