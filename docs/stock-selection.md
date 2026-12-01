@@ -24,3 +24,11 @@ commission only, 5-minute range). Whether it works on NSE large caps is unknown.
    side. It can only reject an obviously bad idea; 700-1000 trades are needed to show a small edge.
 
 Not included yet: resting stop-entry orders filled from 1-minute candles (needs a separate approval).
+
+## Built 2026-12-01, and the first historical check
+`paperdesk/watchlist.py`, engine rules for `orb15`, `paperdesk watchlist` / `history-needed`, dashboard Watchlist tab,
+`python -m paperdesk.research`.
+
+Yahoo 5-minute bars, 2026-09-17 to 2026-12-01 (50 days), 40 trades: average -0.08R (standard error 0.19) with 0.03%
+slippage a side, -0.16R with 0.06%. Negative in both halves. Too few trades to accept or reject; no sign of an edge.
+The check flatters: stops inside the entry bar are ignored, spread filter assumed passed, today's index members used.
