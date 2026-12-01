@@ -34,6 +34,23 @@ def describe(structure: str, underlying: str, horizon: str, legs: list[dict]) ->
     return {"product": product, "side": side, "horizon": horizon.capitalize(), "name": underlying}
 
 
+def reward_risk(desk, p, legs: list[dict]) -> dict:
+    """Stop and target as prices (a spread: net premium) and what each would pay after charges."""
+    spread, qty = p["structure"] == "SPREAD", p["qty"]
+    levels = {"stop_price": round(p["entry"] + p["stop"], 2) if spread else p["stop"],
+              "target_price": round(p["entry"] + p["target"], 2) if spread else p["target"]}
+    if spread:  # stop and target are profit or loss per unit; charges estimated at the last prices
+        if not all("exit" in x for x in legs):
+            return {**levels, "plan_rr": None}
+        charges = p["entry_costs"] + desk._costs(legs, qty, "exit")
+        win, loss = p["target"] * qty - charges, p["stop"] * qty - charges
+    else:
+        leg, slip = legs[0], desk._slip(legs[0]["kind"])
+        stop_fill = p["stop"] * (1 - leg["sign"] * slip)
+        win, loss = (desk._net_if_closed(p, [{**leg, "exit": price}]) for price in (p["target"], stop_fill))
+    return {**levels, "plan_rr": round(win / -loss, 2) if loss < 0 else None}
+
+
 def book(desk, quotes: dict, since: str) -> tuple[list, float, list]:
     """Zerodha-style view: one row per contract (open now or closed today), the charges on them, and every fill."""
     rows, fills, charges = [], [], 0.0
@@ -125,6 +142,8 @@ def snapshot(desk) -> dict:
             row["age_seconds"] = max(_age(now, q["ts"]) for q in known)
         else:
             row["last"] = row["open_pnl"] = row["age_seconds"] = None
+        row.update(reward_risk(desk, p, legs))
+        row["now_r"] = None if row["open_pnl"] is None else round(row["open_pnl"] / p["risk"], 2)
         positions.append(row)
 
     closed = [dict(r) for r in desk.db.execute(
@@ -206,7 +225,9 @@ def snapshot(desk) -> dict:
         ("Open positions", len(positions), r["max_positions"], ""),
         ("Entries today", entries, r["max_entries_per_day"], ""))]
     book_rows, book_charges, fills = book(desk, quotes, today.isoformat())
-    return {"book": book_rows, "book_charges": book_charges, "fills": fills, "limits": limits, "lessons": desk.lessons(500), "watcher_age_seconds": watcher_age, "candles": [dict(b) for b in bars], "levels": levels, "nifty_change_pct": change,
+    rules = {**{k: r[k] for k in ("min_reward_risk", "risk_per_trade_pct")},
+             **{k: desk.cfg["market"][k] for k in ("no_entry_after", "square_off")}}
+    return {"rules": rules, "book": book_rows, "book_charges": book_charges, "fills": fills, "limits": limits, "lessons": desk.lessons(500), "watcher_age_seconds": watcher_age, "candles": [dict(b) for b in bars], "levels": levels, "nifty_change_pct": change,
             "min_sample": MIN_SAMPLE, "days": [days[k] for k in sorted(days, reverse=True)],
             "time": now.isoformat(timespec="seconds"), "capital": desk.cfg["account"]["capital"],
             "halted": halt.read_text() if halt.exists() else None, "day_pnl": round(day, 2), "week_pnl": round(week, 2), "realised": realised, "unrealised": unrealised,

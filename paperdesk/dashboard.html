@@ -12,7 +12,7 @@
    Type: DIN Alternate for prices (instrument lettering), Avenir Next for words. Both ship with macOS and iOS.
    Layout: left aligned. Quote line, then the tape (candles + levels) with the waiting list beside it, then flat
            sections separated by rules and space. The tape is the one memorable thing; everything else stays quiet. */
-:root{--paper:#f2f4f7;--sheet:#fff;--ink:#122033;--mute:#5a6779;--rule:#d9dee7;--cobalt:#1f4fd8;--wash:#e9eefc;
+:root{--paper:#f2f4f7;--sheet:#fff;--ink:#122033;--mute:#47546a;--rule:#d9dee7;--cobalt:#1f4fd8;--wash:#e9eefc;
 --up:#0a7d63;--down:#b3343f;--level:#c77700;--level-ink:#8a5200;
 --words:"Avenir Next",Avenir,-apple-system,BlinkMacSystemFont,sans-serif;--figures:"DIN Alternate","Avenir Next",-apple-system,sans-serif}
 :root[data-theme=dark]{--paper:#111827;--sheet:#182132;--ink:#e6ebf4;--mute:#9aa7bb;--rule:#2b3750;--cobalt:#7ea0ff;--wash:#22304f;
@@ -34,7 +34,7 @@ nav button[aria-current=page]{color:var(--ink);font-weight:600;box-shadow:inset 
 #status::before{content:"";display:inline-block;width:8px;height:8px;border-radius:50%;background:currentColor;margin-right:7px}
 h1{position:absolute;width:1px;height:1px;overflow:hidden;clip-path:inset(50%)}
 h2{font-size:15px;font-weight:600;margin:0 0 10px}
-.up{color:var(--up)}.down{color:var(--down)}.warn{color:var(--level-ink)}.mute{color:var(--mute)}.small{font-size:12px}
+.up{color:var(--up)}.down{color:var(--down)}.warn{color:var(--level-ink)}.mute{color:var(--mute)}.small{font-size:13px}
 .fig{font-family:var(--figures);letter-spacing:.005em}
 .quotes{display:flex;flex-wrap:wrap;gap:10px 44px;align-items:flex-end;padding-block:20px 12px}
 .quotes .lead .fig{font-size:52px;line-height:1}
@@ -69,6 +69,12 @@ h2{font-size:15px;font-weight:600;margin:0 0 10px}
 .drow{display:grid;grid-template-columns:110px minmax(110px,1fr) minmax(110px,1fr) minmax(200px,2fr) 40px;gap:10px;width:100%;min-width:640px;align-items:center;padding:9px 14px;border-bottom:1px solid var(--rule)}
 button.drow:hover{background:var(--wash)}.drow.head{color:var(--mute);font-size:12px}.drow.rejected{box-shadow:inset 3px 0 0 var(--level)}.drow.traded{box-shadow:inset 3px 0 0 var(--cobalt)}
 .dlist .dec{margin:8px 14px 12px}
+.hero{display:flex;flex-wrap:wrap;gap:4px 16px;align-items:baseline;margin-bottom:10px}.hero .fig{font-size:42px;line-height:1.1}
+.gates{display:flex;flex-wrap:wrap;gap:8px;margin-bottom:18px}
+.gate{display:inline-flex;gap:8px;background:var(--sheet);border:1px solid var(--rule);border-radius:999px;padding:4px 12px;font-size:13px}
+.gate.near{border-color:var(--level);color:var(--level-ink)}.gate.full{border-color:var(--down);color:var(--down)}
+.strip{display:flex;flex-wrap:wrap;gap:6px 26px;justify-content:flex-end;padding:10px 14px}
+.wrapcells td{white-space:normal}.wrapcells tbody tr{cursor:default}
 .meter{height:6px;background:var(--rule);margin:3px 0 12px}.meter i{display:block;height:100%;background:var(--cobalt)}.meter i.hot{background:var(--down)}
 .score{display:grid;grid-template-columns:repeat(15,1fr);gap:4px;margin:8px 0}
 .score i{aspect-ratio:1;border:1px solid var(--rule);border-radius:2px}.score i.w{background:var(--up);border-color:var(--up)}.score i.l{background:var(--down);border-color:var(--down)}
@@ -183,13 +189,13 @@ const when = ts => ts ? new Date(ts).toLocaleString("en-IN", {day: "2-digit", mo
 const ago = s => s == null ? "never" : s < 90 ? s + "s ago" : s < 5400 ? Math.round(s / 60) + " min ago" : Math.round(s / 3600) + " h ago";
 const store = {get: k => { try { return localStorage.getItem(k); } catch { return null; } }, set: (k, v) => { try { localStorage.setItem(k, v); } catch {} }};
 
-const VIEWS = [["overview", "Overview"], ["positions", "Positions"], ["history", "History"], ["decisions", "Decisions"], ["pipeline", "Pipeline"]];
+const VIEWS = [["overview", "Overview"], ["history", "History"], ["decisions", "Decisions"], ["gates", "Gates"], ["pipeline", "Pipeline"]];
 const ui = {board: "positions", sel: null, product: "all", side: "all", open: {}, chartDay: "", tab: "trades", date: "all", arch: "paper", node: "claude", view: "overview", q: "", setup: "all", result: "all", kind: "all", sort: ["closed_at", -1], step: 0, paused: false};
 let data = null, signature = "", renderedAt = 0, lastCycle = null, live = null, past = null;
 
 function go(view) { location.hash = view; }
 function nav() {
-  const counts = data ? {positions: data.positions.length, history: data.closed.length, decisions: data.decisions.length} : {};
+  const counts = data ? {history: data.closed.length, decisions: data.decisions.length} : {};
   $("nav").replaceChildren(...VIEWS.map(([id, label]) => el("button", {"aria-current": ui.view === id ? "page" : null, onclick: () => go(id),
     text: counts[id] ? `${label} ${counts[id]}` : label})));
 }
@@ -403,7 +409,7 @@ const liveSpot = () => live?.price != null ? {last: live.price} : data.market["N
 const liveChange = () => live?.price != null && live.previous_close ? Math.round((live.price / live.previous_close - 1) * 10000) / 100 : data.nifty_change_pct;
 
 function paintLive() {  // redraw only the chart parts so the rest of the page does not jump
-  if (ui.view !== "overview" || ui.chartDay || !$("tape") || $("tape").matches(":hover")) return;
+  if (ui.view !== "overview" || ui.board !== "index" || ui.chartDay || !$("tape") || $("tape").matches(":hover")) return;
   $("tape").replaceChildren(tape(), waiting());
   $("chartnote").textContent = chartNote();
   const spot = liveSpot(), chg = liveChange();
@@ -431,7 +437,7 @@ async function estimateTick() {
   const changed = JSON.stringify(next) !== JSON.stringify(estimates);
   estimates = next;
   estimatedAt = new Date().toLocaleTimeString("en-IN", {hour12: false, timeZone: "Asia/Kolkata"});
-  if (changed && data && ["overview", "positions", "decisions"].includes(ui.view) && !document.querySelector(".plot:hover") && !document.activeElement?.matches("input,select")) render();
+  if (changed && data && ["overview", "decisions"].includes(ui.view) && !document.querySelector(".plot:hover") && !document.activeElement?.matches("input,select")) render();
 }
 async function loadDays() { try { pastDays = (await (await fetch("/history", {cache: "no-store"})).json()).days; } catch {} }
 
@@ -512,22 +518,18 @@ function signals(p) {
 }
 
 function tradeCard(p) {
-  const fact = (label, value, cls) => el("div", {}, el("span", {class: "small mute", text: label}), el("span", {class: "fig " + (cls || ""), text: value}));
   const details = () => drawer(`${p.trade.name}: ${p.trade.product}, ${p.trade.side}`, [["Contracts", p.symbols.join("  ")], ["Setup", p.setup], ["Why", p.rationale],
     ["Invalid if", p.invalidation], ["Planned risk", rs(p.risk)], ["Opened", when(p.opened_at)]]);
   const eq = p.structure === "EQ";
   return el("div", {class: "trade", "data-trade": p.id},
     el("div", {class: "row"}, el("div", {}, el("b", {style: "font-size:18px;margin-right:10px", text: p.trade.name}), badges(p.trade)),
       el("button", {class: "small", style: "color:var(--cobalt)", text: "Why this trade", onclick: details})),
-    el("div", {class: "facts"}, fact("Open P&L (Kite price)", rs(p.open_pnl), tone(p.open_pnl)), estimates[p.id] ? fact("Estimate now (Yahoo), net", rs(estimates[p.id].net), tone(estimates[p.id].net)) : null, fact("Quantity", num(p.qty)), fact(p.symbols.length === 1 ? "Entry" : "Net entry", num(p.entry)),
-      fact(eq ? "Stop" : "Stop level", num(p.stop), "down"), fact(eq ? "Target" : "Target level", num(p.target), "up"), fact("At risk", rs(p.risk)), fact("Price checked", ago(p.age_seconds))),
-    el("div", {style: "margin-top:10px"}, signals(p)),
+    el("div", {style: "margin-top:8px"}, signals(p)),
+    el("div", {class: "small", style: "margin-top:6px", text: `Invalid if: ${p.invalidation}. At risk ${rs(p.risk)}.`}),
     tradeChart(p),
     el("div", {class: "key"}, el("span", {}, el("i", {style: "border-color:var(--level)"}), "VWAP"), el("span", {}, el("i", {style: "border-color:var(--cobalt)"}), "20 EMA"),
-      el("span", {text: eq ? "Chart: Yahoo, every 10 seconds. Stops are checked on Kite prices about every 10 minutes." : "Index chart for context. This trade's stop and target are on the contract itself, shown above."})),
-    el("div", {class: "small", style: "margin-top:6px", text: "Invalid if: " + p.invalidation}));
+      el("span", {text: eq ? "Chart: Yahoo, every 10 seconds." : "Index chart for context; this trade's stop and target are on the contract."})));
 }
-const openTrades = () => data.positions.map(tradeCard);
 
 function paintTrades() {
   for (const p of data?.positions || []) {
@@ -537,67 +539,77 @@ function paintTrades() {
 }
 
 function marketView() {
-  const r = data.report, spot = liveSpot(), chg = liveChange();
+  const spot = liveSpot(), chg = liveChange();
   const quote = (label, q, extra) => el("div", {class: extra || ""}, el("span", {class: "small mute", text: label}),
     el("span", {class: "fig", text: q ? num(q.last) : "-"}));
   const lead = quote("NIFTY 50", spot, "lead");
   lead.querySelector(".fig").id = "niftyfig";
   if (chg != null) lead.append(el("span", {id: "niftychg", class: tone(chg), text: `${chg > 0 ? "+" : ""}${chg}% today`}));
-  const results = data.closed.filter(c => !c.setup.startsWith("system-test")).reverse().slice(-data.min_sample);
-  const meters = data.limits.map(l => {
-    const f = l.unit === "rs" ? rs : num, share = Math.min(100, l.used / l.limit * 100);
-    return el("div", {}, el("div", {class: "row"}, el("span", {text: l.name}), el("span", {class: "mute small", text: `${f(l.used)} of ${f(l.limit)}`})),
-      el("div", {class: "meter"}, el("i", {class: share > 75 ? "hot" : null, style: `width:${share}%`})));
-  });
-  const stat = (label, value, cls) => el("div", {}, el("span", {class: "small mute", text: label}), el("span", {class: "fig " + (cls || ""), text: value}));
-  return [
-    el("div", {class: "quotes"}, lead, quote("Bank Nifty", data.market["NSE:NIFTY BANK"]), quote("India VIX", data.market["NSE:INDIA VIX"]),
-      el("div", {class: "day"}, el("span", {class: "small mute", text: "Day P&L after charges"}), el("span", {class: "fig " + tone(data.day_pnl), style: "font-size:36px", text: rs(data.day_pnl)}),
-        el("span", {class: "small mute", text: `Booked ${rs(data.realised)}, open ${rs(data.unrealised)}${data.positions.length ? ", price checked " + ago(Math.max(...data.positions.map(p => p.age_seconds ?? 0))) : ""}`}))),
-    chartBar(), el("div", {class: "tape", id: "tape"}, tape(), waiting()),
-    el("div", {class: "cols"},
-      el("div", {}, el("h2", {text: "Decisions"}), data.decisions.length ? decisionTable(data.decisions.slice(0, 6)) : empty("No decisions yet.")),
-      el("div", {}, el("h2", {text: "Is there an edge?"}),
-        el("div", {class: "score", role: "img", "aria-label": `${r.trades} of ${data.min_sample} trades closed`},
-          ...Array.from({length: data.min_sample}, (_, i) => el("i", {class: results[i] ? (results[i].net > 0 ? "w" : "l") : null}))),
-        el("div", {class: "small mute", text: r.verdict + (r.system_tests ? `. ${r.system_tests} system test trades excluded.` : "")}),
-        el("div", {class: "stats"}, stat("Closed net", r.trades ? rs(r.net) : "-", tone(r.net)), stat("Expectancy", r.trades ? r.expectancy_r + " R" : "-", tone(r.expectancy_r)),
-          stat("Win rate", r.trades ? r.win_pct + "%" : "-"), stat("Charges", r.trades ? rs(r.costs) : "-"), stat("Drawdown", r.trades ? rs(r.max_drawdown) : "-")),
-        el("h2", {text: "Risk used"}), ...meters, el("div", {class: "small mute", text: `Virtual capital ${rs(data.capital)}. Checks the market about every 10 minutes; trades only on a setup, at most ${limit("Entries today")} new entries a day.`})))
-  ];
+  return [el("div", {class: "quotes"}, lead, quote("Bank Nifty", data.market["NSE:NIFTY BANK"]), quote("India VIX", data.market["NSE:INDIA VIX"])),
+    chartBar(), el("div", {class: "tape", id: "tape"}, tape(), waiting())];
+}
+// Paper limits come from the desk. Production has no code and no agreed numbers: the column is a proposal.
+function gates() {
+  const r = data.report, today = data.days.find(d => d.date === data.time.slice(0, 10)) || {entries: 0, rejected: 0, closed: 0, cycles: 0};
+  const lim = Object.fromEntries(data.limits.map(l => [l.name, l])), share = (name) => `${Math.round(lim[name].limit / data.capital * 1000) / 10}%`;
+  const rows = [
+    ["Capital", rs(data.capital) + " virtual", "₹1,00,000 real"],
+    ["Gate before trading", "None (your choice, 1 Dec)", "50+ closed strategy trades over 20+ days, +0.2R average after charges, drawdown under 6%, no rule breaches"],
+    ["Risk per trade", `${data.rules.risk_per_trade_pct}%`, "0.5% (₹500)"],
+    ["Total open risk", share("Open risk"), "1% (₹1,000)"],
+    ["Open positions", String(lim["Open positions"].limit), "2"],
+    ["Entries a day", String(lim["Entries today"].limit), "3"],
+    ["Daily loss stop", share("Daily loss"), "2% (₹2,000)"],
+    ["Minimum reward:risk", `${data.rules.min_reward_risk} after charges (not applied to spreads)`, "1.5 after charges, spreads included"],
+    ["Last entry / square-off", `${data.rules.no_entry_after} / ${data.rules.square_off}`, "Same"],
+    ["Who approves an order", "Claude, paper only", "You, every order"]];
+  const stat = (label, value) => el("div", {}, el("span", {class: "small mute", text: label}), el("span", {class: "fig", text: value}));
+  return [el("div", {class: "page"}, el("h2", {text: "Today"}), el("div", {class: "stats"}, stat("Entries", String(today.entries)), stat("Rejected by risk engine", String(today.rejected)),
+      stat("Closed", String(today.closed)), stat("Decision cycles", String(today.cycles))),
+    el("h2", {text: "Paper now, production proposed"}), el("div", {class: "kite scroll wrapcells"}, el("table", {},
+      el("thead", {}, el("tr", {}, ...["Limit", "Paper (enforced)", "Production (proposed, not agreed, not built)"].map(t => el("th", {text: t})))),
+      el("tbody", {}, ...rows.map(row => el("tr", {}, ...row.map((text, i) => el("td", {class: i ? "" : "mute", text}))))))),
+    el("h2", {class: "block", text: "Track record so far"}),
+    el("p", {text: `${r.trades} of 50 closed strategy trades. ${r.trades ? `Average ${r.expectancy_r}R (proposed: +0.2R), net ${rs(r.net)}, drawdown ${rs(r.max_drawdown)}.` : ""} ${r.system_tests ? r.system_tests + " system test trades excluded." : ""}`}),
+    el("div", {class: "meter", style: "max-width:420px"}, el("i", {style: `width:${Math.min(100, r.trades / 50 * 100)}%`})))];
 }
 
+// One row per trade: what it is, where it gets out, what that pays, and where it stands now.
+const rTone = r => r == null ? "mute" : r <= -0.7 ? "down" : r >= 1 ? "up" : "";
+const rText = r => r == null ? "-" : `${r > 0 ? "+" : ""}${r.toFixed(2)}R`;
 function positionTable() {
-  const rows = data.book;
-  if (!rows.length) return empty("No positions today.");
-  if (!data.positions.some(p => p.id === ui.sel)) ui.sel = data.positions[0]?.id ?? null;
-  const gross = rows.reduce((n, r) => n + r.pnl, 0);
-  const heads = [["Product"], ["Instrument"], ["Qty.", 1], ["Avg.", 1], ["LTP", 1], ["Exit now / at", 1], ["P&L", 1], ["Chg.", 1]];
-  const guess = r => r.open ? estimates[r.trade] : null;
-  const withGuess = (text, cls, extra) => el("td", {class: "num " + (cls || "")}, el("div", {text}), extra);
-  const body = rows.map(r => {
-    const g = guess(r);
-    const chg = r.exit == null ? null : (r.exit / r.avg - 1) * 100;  // price change; P&L column carries the direction
-    const open = () => { if (r.open) { ui.sel = r.trade; render(); } else go("history"); };
-    const tr = el("tr", {tabindex: "0", class: (r.open ? "" : "closed") + (r.open && r.trade === ui.sel ? " sel" : ""), onclick: open,
-      title: r.open ? "Show this trade's chart" : "Closed. Open History for the breakdown"},
-      el("td", {}, el("span", {class: "prod", text: r.product})),
-      el("td", {}, el("b", {text: r.instrument}), el("span", {class: "small mute", text: `  trade ${r.trade}${r.setup === "system-test" ? ", system test" : ""}`})),
-      el("td", {class: "num " + tone(r.qty), text: num(r.qty)}), el("td", {class: "num", text: num(r.avg)}), withGuess(num(r.ltp), "", g ? el("div", {class: "small mute", text: `est. ${num(g.price)}`}) : null),
-      el("td", {class: "num", text: num(r.exit)}), withGuess(num(r.pnl), tone(r.pnl), g ? el("div", {class: "small " + tone(g.gross), text: `est. ${num(g.gross)}`}) : null),
-      el("td", {class: "num", text: chg == null ? "-" : `${chg > 0 ? "+" : ""}${chg.toFixed(2)}%`}));
+  if (!data.positions.length && !data.closed.some(c => c.closed_at.startsWith(data.time.slice(0, 10)))) return empty("No positions today.");
+  if (!data.positions.some(p => p.id === ui.sel)) ui.sel = null;
+  const heads = [["Trade"], ["Qty", 1], ["Entry", 1], ["Now", 1], ["Stop", 1], ["Target", 1], ["Plan R:R", 1], ["Now R", 1], ["P&L", 1]];
+  const cell = (text, cls, under) => el("td", {class: "num " + (cls || "")}, el("div", {text}), under);
+  const name = (title, sub) => el("td", {}, el("b", {text: title}), el("div", {class: "small mute", text: sub}));
+  const rowFor = (attrs, open, ...cells) => {
+    const tr = el("tr", {tabindex: "0", onclick: open, ...attrs}, ...cells);
     tr.onkeydown = e => { if (e.key === "Enter") open(); };
     return tr;
+  };
+  const live = data.positions.map(p => {
+    const g = estimates[p.id], contracts = p.symbols.map(x => x.slice(1)).join(" / ");
+    return rowFor({class: ui.sel === p.id ? "sel" : "", "aria-expanded": String(ui.sel === p.id), title: "Show chart and reasoning"},
+      () => { ui.sel = ui.sel === p.id ? null : p.id; render(); },
+      name(`${p.trade.name} · ${p.trade.side}`, `#${p.id} ${p.trade.product}${p.setup === "system-test" ? ", system test" : ""}${p.symbols.length > 1 ? " · " + contracts : ""}`),
+      cell(num(p.qty)), cell(num(p.entry)), cell(num(p.last), "", g ? el("div", {class: "small mute", text: `est. ${num(g.price)}`}) : null),
+      cell(num(p.stop_price)), cell(num(p.target_price)),
+      cell(p.plan_rr == null ? "-" : `${p.plan_rr.toFixed(2)}`, p.plan_rr != null && p.plan_rr < data.rules.min_reward_risk ? "warn" : ""),
+      cell(rText(p.now_r), rTone(p.now_r)), cell(rs(p.open_pnl), tone(p.open_pnl), g ? el("div", {class: "small " + tone(g.net), text: `est. ${rs(g.net)}`}) : null));
   });
-  const foot = (label, value, cls) => el("tr", {}, el("td", {colspan: "6", class: "num", text: label}), el("td", {class: "num " + (cls || ""), text: value}), el("td", {}));
+  const done = data.closed.filter(c => c.closed_at.startsWith(data.time.slice(0, 10))).map(c => rowFor({class: "closed", title: "Open History for the breakdown"},
+    () => go("history"), name(`${c.trade.name} · ${c.trade.side}`, `#${c.id} closed ${c.closed_at.slice(11, 16)}`),
+    cell(num(c.qty)), cell(num(c.entry)), cell(num(c.exit)), cell("-"), cell("-"), cell("-"), cell(rText(c.net / c.risk)), cell(rs(c.net), tone(c.net))));
+  const gross = data.book.reduce((n, r) => n + r.pnl, 0), age = data.positions.length ? Math.max(...data.positions.map(p => p.age_seconds ?? 0)) : null;
+  const source = "P&L is after charges, at the price you could exit at. Stops and fills use Kite prices." +
+    (Object.keys(estimates).length ? ` "est." is Yahoo's equity price, checked ${estimatedAt}.` : "");
+  const part = (label, value, cls) => el("span", {}, label + " ", el("span", {class: cls || "", text: value}));
   return el("div", {}, el("div", {class: "kite scroll"}, el("table", {},
-    el("thead", {}, el("tr", {}, ...heads.map(([t, right]) => el("th", {class: right ? "num" : null, text: t})))),
-    el("tbody", {}, ...body),
-    el("tfoot", {}, foot("Total P&L before charges", num(Math.round(gross * 100) / 100), tone(gross)), foot("Charges, estimated for open positions", num(-data.book_charges)),
-      foot("Net at Kite prices", num(Math.round((gross - data.book_charges) * 100) / 100), tone(gross - data.book_charges)),
-      estimatedDay() == null ? null : foot("Net with live equity estimate", num(Math.round(estimatedDay() * 100) / 100), tone(estimatedDay()))))),
-    Object.keys(estimates).length ? el("p", {class: "small mute", text: `"est." is Yahoo's price at ${Object.values(estimates)[0].time.slice(11, 19)}, refreshed every 30 seconds. Checked ${estimatedAt}. Equity only; stops and fills use Kite.`}) : null,
-    el("p", {class: "small mute", text: data.positions.length ? `Kite prices checked ${ago(Math.max(...data.positions.map(p => p.age_seconds ?? 0)))}. P&L uses the price you could exit at, with slippage.` : "All positions are closed."}));
+    el("thead", {}, el("tr", {}, ...heads.map(([t, right]) => el("th", {class: right ? "num" : null, text: t})))), el("tbody", {}, ...live, ...done))),
+    el("div", {class: "strip"}, part("Gross", rs(gross), tone(gross)), part("Charges", rs(-data.book_charges)), el("b", {}, part("Net", rs(data.day_pnl), tone(data.day_pnl))),
+      estimatedDay() == null ? null : part("with live equity estimate", rs(estimatedDay()), tone(estimatedDay())),
+      el("span", {class: "mute small", title: source, text: age == null ? "All positions closed" : `Kite prices ${ago(age)} (details)`})));
 }
 function selectedChart() {
   const p = data.positions.find(x => x.id === ui.sel);
@@ -611,24 +623,21 @@ function fillsTable() {
       el("td", {}, el("b", {text: f.instrument})), el("td", {text: f.product}), el("td", {class: "num", text: num(f.qty)}),
       el("td", {class: "num", text: num(f.price)}), el("td", {text: f.trade}))))));
 }
-function positions() {
-  return [el("div", {class: "page"}, positionTable()), selectedChart()];
-}
 
+function gateStrip() {
+  const pill = (label, value, share) => el("span", {class: "gate" + (share >= .9 ? " full" : share >= .7 ? " near" : "")},
+    el("span", {class: "mute", text: label}), el("b", {text: value}));
+  const short = l => l.unit === "rs" ? `${rs(l.used)} / ${rs(l.limit)}` : `${l.used} / ${l.limit}`;
+  return el("div", {class: "gates"}, ...data.limits.map(l => pill(l.name, short(l), l.used / l.limit)),
+    pill("Min reward:risk", String(data.rules.min_reward_risk), 0));
+}
 function overview() {
-  const used = Object.fromEntries(data.limits.map(l => [l.name, l]));
-  const cell = (label, value, note, cls) => el("div", {}, el("span", {class: "small mute", text: label}), el("span", {class: "fig " + (cls || ""), text: value}), el("span", {class: "small mute", text: note}));
-  const of = name => `of ${used[name].unit === "rs" ? rs(used[name].limit) : used[name].limit}`;
-  const head = el("div", {class: "page"}, el("div", {class: "sum"},
-    cell("Day P&L after charges", rs(data.day_pnl), estimatedDay() == null ? `booked ${rs(data.realised)}, open ${rs(data.unrealised)}` : `live equity estimate ${rs(estimatedDay())}`, tone(data.day_pnl)),
-    cell("Open positions", String(used["Open positions"].used), of("Open positions")),
-    cell("Capital used", rs(used["Capital used"].used), of("Capital used")),
-    cell("At risk", rs(used["Open risk"].used), of("Open risk")),
-    cell("Entries today", String(used["Entries today"].used), of("Entries today"))));
-  const tabbar = tabs("board", [["positions", `Positions (${data.positions.length})`], ["fills", `Trades (${data.fills.length})`], ["charts", "Charts"], ["activity", "Activity"]]);
+  const head = el("div", {class: "page"}, el("div", {class: "hero"}, el("span", {class: "mute", text: "Day P&L after charges"}),
+    el("span", {class: "fig " + tone(data.day_pnl), text: rs(data.day_pnl)}),
+    el("span", {class: "mute small", text: `booked ${rs(data.realised)}, open ${rs(data.unrealised)}`})), gateStrip());
+  const tabbar = tabs("board", [["positions", `Positions (${data.positions.length})`], ["fills", `Fills (${data.fills.length})`], ["index", "NIFTY chart"]]);
   if (ui.board === "fills") return [head, tabbar, fillsTable()];
-  if (ui.board === "charts") return [head, tabbar, ...openTrades(), ...marketView().slice(0, 3)];
-  if (ui.board === "activity") return [head, tabbar, ...marketView().slice(3)];
+  if (ui.board === "index") return [head, tabbar, ...marketView()];
   return [head, tabbar, positionTable(), selectedChart()];
 }
 
@@ -831,13 +840,13 @@ function pipeline() {
 }
 
 const limit = name => data.limits.find(l => l.name === name).limit;
-const RENDER = {overview, positions, history: history_, decisions, pipeline};
+const RENDER = {overview, gates, history: history_, decisions, pipeline};
 function render() {
   nav();
   $("title").textContent = VIEWS.find(v => v[0] === ui.view)[1];
   if (!data) return;
   const focus = document.activeElement && document.activeElement.id, y = scrollY;
-  $("view").replaceChildren(...RENDER[ui.view]());
+  $("view").replaceChildren(...RENDER[ui.view]().filter(Boolean));
   if (focus && $(focus)) $(focus).focus();
   scrollTo(0, y);
   renderedAt = Date.now();
