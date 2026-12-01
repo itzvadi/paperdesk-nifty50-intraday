@@ -65,6 +65,10 @@ h2{font-size:15px;font-weight:600;margin:0 0 10px}
 .dec .act{margin-top:8px;padding:7px 11px;border-radius:6px;background:var(--wash);font-weight:600}.dec .act.no{background:transparent;border:1px solid var(--level);color:var(--level-ink)}
 .sides{display:grid;grid-template-columns:repeat(auto-fit,minmax(290px,1fr));gap:12px 28px;border-top:1px solid var(--rule);padding-top:10px}
 .sides h3{font-size:13px;margin:0 0 6px}.sides ul{list-style:none;margin:0;padding:0}.sides li{margin-bottom:7px}.sides li .badge{font-weight:600;margin-right:7px}
+.dlist{background:var(--sheet);border:1px solid var(--rule);border-radius:10px}
+.drow{display:grid;grid-template-columns:110px minmax(110px,1fr) minmax(110px,1fr) minmax(200px,2fr) 40px;gap:10px;width:100%;min-width:640px;align-items:center;padding:9px 14px;border-bottom:1px solid var(--rule)}
+button.drow:hover{background:var(--wash)}.drow.head{color:var(--mute);font-size:12px}.drow.rejected{box-shadow:inset 3px 0 0 var(--level)}.drow.traded{box-shadow:inset 3px 0 0 var(--cobalt)}
+.dlist .dec{margin:8px 14px 12px}
 .meter{height:6px;background:var(--rule);margin:3px 0 12px}.meter i{display:block;height:100%;background:var(--cobalt)}.meter i.hot{background:var(--down)}
 .score{display:grid;grid-template-columns:repeat(15,1fr);gap:4px;margin:8px 0}
 .score i{aspect-ratio:1;border:1px solid var(--rule);border-radius:2px}.score i.w{background:var(--up);border-color:var(--up)}.score i.l{background:var(--down);border-color:var(--down)}
@@ -247,6 +251,51 @@ const verdictLines = value => value.split(/(?<=\.)\s+(?=[A-Z])/).map(line => {
   return el("li", {}, m ? el("span", {class: "badge " + CALL[m[1]], text: m[1]}) : null, rest.charAt(0).toUpperCase() + rest.slice(1));
 });
 const actionLine = a => el("div", {class: "act " + (a.result.status === "rejected" ? "no" : "yes"), text: actionText(a)});
+// One line per cycle; click to read the reasoning.
+const tagsOf = value => {
+  const found = [...new Set((value || "").split(/(?<=\.)\s+(?=[A-Z])/).map(l => (l.match(/\b(NO TRADE|HOLD|NEW|TRADE)\b(?=[:\s])/) || [])[1]).filter(Boolean))];
+  return el("span", {}, ...(found.length ? found.map(t => el("span", {class: "badge " + CALL[t], text: t})) : [el("span", {class: "mute", text: "-"})]));
+};
+const shortAction = a => {
+  const name = s => (s || "").split(":").pop(), ok = a.result.status !== "rejected";
+  const what = a.action === "close" ? `Close #${a.position_id}` : a.structure === "SPREAD" ? `Spread ${name(a.buy)} / ${name(a.sell)}` : `${a.side === "SELL" ? "Short" : "Buy"} ${name(a.symbol)}`;
+  return el("div", {class: ok ? "up" : "warn", text: `${what}: ${ok ? a.result.status : "rejected"}`});
+};
+function decisionRow(d) {
+  const shown = !!ui.open[d.cycle_id];
+  const head = el("button", {class: "drow " + kindOf(d), "aria-expanded": String(shown), onclick: () => { ui.open[d.cycle_id] = !shown; render(); }},
+    el("span", {class: "fig", text: `${when(d.ts).split(",")[0]} ${hhmm(d.ts)}`}), tagsOf(d.fno), tagsOf(d.equity),
+    el("span", {}, ...(d.actions.length ? d.actions.map(shortAction) : [el("span", {class: "mute", text: "No order"})])), el("span", {class: "mute", text: shown ? "Hide" : "Why"}));
+  return shown ? el("div", {}, head, decisionItem(d)) : head;
+}
+const decisionTable = rows => el("div", {class: "dlist scroll"},
+  el("div", {class: "drow head"}, ...["Time", "F&O", "Equity", "Orders", ""].map(text => el("span", {text}))), ...rows.map(decisionRow));
+
+// What is being watched right now, against the latest price. Candle-close conditions are judged by the cycle, not here.
+function checks() {
+  const spot = liveSpot(), rows = [];
+  const row = (what, level, now, state, cls) => rows.push(el("tr", {}, el("td", {}, el("b", {text: what})), el("td", {class: "num", text: level}),
+    el("td", {class: "num", text: now}), el("td", {class: cls, text: state})));
+  for (const p of data.positions) {
+    const live = p.structure === "EQ" && estimates[p.id] ? estimates[p.id].price : p.last, spread = p.structure === "SPREAD";
+    const now = live == null ? null : spread ? live - p.entry : live;  // a spread's stop and target are profit or loss per unit
+    const up = spread || p.target > p.stop;
+    const state = now == null ? "No price" : (up ? now <= p.stop : now >= p.stop) ? "Stop reached" : (up ? now >= p.target : now <= p.target) ? "Target reached"
+      : `${num(Math.round(Math.abs(now - p.stop) * 100) / 100)} to stop, ${num(Math.round(Math.abs(p.target - now) * 100) / 100)} to target`;
+    row(`#${p.id} ${p.trade.name} ${p.trade.side.toLowerCase()}`, `stop ${num(p.stop)} / target ${num(p.target)}${spread ? " (P&L per unit)" : ""}`,
+      now == null ? "-" : num(Math.round(now * 100) / 100), state, /reached/.test(state) ? "warn" : "mute");
+  }
+  for (const l of data.levels) {
+    const above = /above/i.test(l.label), below = /below/i.test(l.label);
+    const past = spot && (above ? spot.last > l.price : below ? spot.last < l.price : false);
+    row("NIFTY: " + l.label, num(l.price), spot ? num(spot.last) : "-",
+      !spot ? "No price" : past ? "Price is past it, waiting for the candle close" : `${num(Math.round(Math.abs(l.price - spot.last)))} points away`, past ? "warn" : "mute");
+  }
+  if (!rows.length) return empty("Nothing is being watched.");
+  return el("div", {class: "kite scroll"}, el("table", {}, el("thead", {}, el("tr", {}, el("th", {text: "Watching"}), el("th", {class: "num", text: "Level"}),
+    el("th", {class: "num", text: "Now"}), el("th", {text: "Status"}))), el("tbody", {}, ...rows)));
+}
+
 function decisionItem(d) {
   const [label, cls] = KIND[kindOf(d)];
   const details = () => drawer("Decision " + when(d.ts), [["Market view", d.market_view], ["F&O verdict", d.fno], ["Equity verdict", d.equity],
@@ -382,7 +431,7 @@ async function estimateTick() {
   const changed = JSON.stringify(next) !== JSON.stringify(estimates);
   estimates = next;
   estimatedAt = new Date().toLocaleTimeString("en-IN", {hour12: false, timeZone: "Asia/Kolkata"});
-  if (changed && data && (ui.view === "overview" || ui.view === "positions") && !document.querySelector(".plot:hover") && !document.activeElement?.matches("input,select")) render();
+  if (changed && data && ["overview", "positions", "decisions"].includes(ui.view) && !document.querySelector(".plot:hover") && !document.activeElement?.matches("input,select")) render();
 }
 async function loadDays() { try { pastDays = (await (await fetch("/history", {cache: "no-store"})).json()).days; } catch {} }
 
@@ -507,7 +556,7 @@ function marketView() {
         el("span", {class: "small mute", text: `Booked ${rs(data.realised)}, open ${rs(data.unrealised)}${data.positions.length ? ", price checked " + ago(Math.max(...data.positions.map(p => p.age_seconds ?? 0))) : ""}`}))),
     chartBar(), el("div", {class: "tape", id: "tape"}, tape(), waiting()),
     el("div", {class: "cols"},
-      el("div", {}, el("h2", {text: "Decisions"}), data.decisions.length ? el("div", {}, ...data.decisions.slice(0, 6).map(decisionItem)) : empty("No decisions yet.")),
+      el("div", {}, el("h2", {text: "Decisions"}), data.decisions.length ? decisionTable(data.decisions.slice(0, 6)) : empty("No decisions yet.")),
       el("div", {}, el("h2", {text: "Is there an edge?"}),
         el("div", {class: "score", role: "img", "aria-label": `${r.trades} of ${data.min_sample} trades closed`},
           ...Array.from({length: data.min_sample}, (_, i) => el("i", {class: results[i] ? (results[i].net > 0 ? "w" : "l") : null}))),
@@ -691,11 +740,11 @@ function history_() {
 function decisionList() {
   const q = ui.q.toLowerCase();
   const rows = data.decisions.filter(d => (ui.kind === "all" || kindOf(d) === ui.kind) && (ui.date === "all" || d.ts.startsWith(ui.date)) && (!q || (d.market_view + d.fno + d.equity + d.actions.map(actionText).join(" ")).toLowerCase().includes(q)));
-  return rows.length ? rows.map(decisionItem) : [empty("No decision matches.")];
+  return rows.length ? [decisionTable(rows)] : [empty("No decision matches.")];
 }
 const paintDecisions = () => { const box = $("rows"); if (box) box.replaceChildren(...decisionList()); };
 function decisions() {
-  return [el("div", {class: "filters page"}, search("Search Claude's reasoning", paintDecisions),
+  return [el("div", {class: "page"}, checks()), el("div", {class: "filters page"}, search("Search Claude's reasoning", paintDecisions),
     select("date", "Date", ui.date, [["all", "All days"], ...data.days.map(d => [d.date, d.date])], v => { ui.date = v; paintDecisions(); }),
     select("kind", "Type", ui.kind, [["all", "All decisions"], ["traded", "Traded"], ["rejected", "Rejected by risk engine"], ["none", "No trade"]], v => { ui.kind = v; paintDecisions(); })),
     el("div", {id: "rows"}, ...decisionList())];
