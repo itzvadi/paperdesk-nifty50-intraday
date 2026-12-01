@@ -6,6 +6,7 @@ import sqlite3
 from datetime import date, datetime, time, timedelta, timezone
 from pathlib import Path
 
+from . import watchlist as selection
 from .costs import STT_EXERCISE, leg_cost
 from .market import candles, parse, stale
 from .models import Batch, Close
@@ -19,7 +20,7 @@ CREATE TABLE IF NOT EXISTS instruments(symbol TEXT PRIMARY KEY, underlying TEXT,
   expiry TEXT, lot INTEGER);
 CREATE TABLE IF NOT EXISTS quotes(symbol TEXT PRIMARY KEY, data TEXT);
 CREATE TABLE IF NOT EXISTS candles(token INTEGER, interval TEXT, ts TEXT, open REAL, high REAL, low REAL, close REAL,
-  PRIMARY KEY(token, interval, ts));
+  volume REAL, PRIMARY KEY(token, interval, ts));
 CREATE TABLE IF NOT EXISTS decisions(cycle_id TEXT PRIMARY KEY, ts TEXT, payload TEXT, quotes TEXT, results TEXT);
 CREATE TABLE IF NOT EXISTS positions(id INTEGER PRIMARY KEY, status TEXT, structure TEXT, underlying TEXT,
   setup TEXT, horizon TEXT, qty INTEGER, legs TEXT, entry REAL, stop REAL, target REAL, risk REAL,
@@ -29,6 +30,7 @@ CREATE TABLE IF NOT EXISTS reviews(position_id INTEGER PRIMARY KEY, ts TEXT, set
   outcome TEXT, lesson TEXT);
 CREATE TABLE IF NOT EXISTS lessons(id INTEGER PRIMARY KEY, ts TEXT, position_id INTEGER, setup TEXT,
   stage TEXT, lesson TEXT);
+CREATE TABLE IF NOT EXISTS watchlists(day TEXT PRIMARY KEY, built_at TEXT, builds INTEGER, data TEXT);
 """
 
 
@@ -50,6 +52,9 @@ class Desk:
         self.db.row_factory = sqlite3.Row
         self.db.execute("PRAGMA journal_mode=WAL")
         self.db.executescript(SCHEMA)
+        if "volume" not in [c["name"] for c in self.db.execute("PRAGMA table_info(candles)")]:
+            self.db.execute("ALTER TABLE candles ADD COLUMN volume REAL")
+            self.db.commit()
 
     # ------------------------------------------------------------ data
 
@@ -63,7 +68,7 @@ class Desk:
                 self.db.execute("INSERT OR REPLACE INTO instruments VALUES(?,?,?,?,?,?)",
                                 (f"{i['exchange']}:{i['tradingsymbol']}", i.get("name"), i.get("instrument_type"),
                                  i.get("strike") or 0, i["expiry_date"], i["lot_size"]))
-            self.db.executemany("INSERT OR REPLACE INTO candles VALUES(?,?,?,?,?,?,?)", bars)
+            self.db.executemany("INSERT OR REPLACE INTO candles(token,interval,ts,open,high,low,close,volume) VALUES(?,?,?,?,?,?,?,?)", bars)
         return {"quotes": len(quotes), "instruments": len(instruments), "candles": len(bars)}
 
     def _instrument(self, symbol):
@@ -215,10 +220,86 @@ class Desk:
                          f"capital {capital_per_unit * lot:.0f} vs free {max(free, 0):.0f}")
         return min(lots) * lot
 
+    # ------------------------------------------------------------ stock selection
+
+    def watchlist(self) -> dict | None:
+        r = self.db.execute("SELECT * FROM watchlists WHERE day=?", (self.now().date().isoformat(),)).fetchone()
+        return {**json.loads(r["data"]), "built_at": r["built_at"], "builds": r["builds"]} if r else None
+
+    def _bars(self, token) -> list[dict]:
+        return [dict(r) for r in self.db.execute(
+            "SELECT ts, open, high, low, close, volume FROM candles WHERE token=? AND interval='15minute' ORDER BY ts", (token,))]
+
+    def build_watchlist(self) -> dict:
+        """Once after 09:30, one refresh after 10:30, otherwise frozen."""
+        now, rules = self.now(), selection.RULES
+        clock, have = now.strftime("%H:%M"), self.watchlist()
+        if clock < rules["build_after"]:
+            raise ValueError(f"the opening range is not complete before {rules['build_after']}")
+        if have and (have["builds"] > 1 or clock < rules["refresh_after"] or have["built_at"][11:16] >= rules["refresh_after"]):
+            raise ValueError(f"the watchlist is frozen (built {have['built_at'][11:16]}; one refresh after {rules['refresh_after']})")
+        nifty, rows, missing = self._bars(256265), [], []
+        for name in self.cfg["universe"]["equities"]:
+            r = self.db.execute("SELECT data FROM quotes WHERE symbol=?", (f"NSE:{name}",)).fetchone()
+            q = json.loads(r["data"]) if r else None
+            bars = self._bars(q["token"]) if q and q.get("token") else []
+            if not bars:
+                missing.append({"symbol": name, "token": q.get("token") if q else None})
+                continue
+            fresh = q if not stale(q, now, self.cfg["market"]["max_quote_age_seconds"]) else None
+            rows.append(selection.assess(name, bars, nifty, fresh, now.date()))
+        if not rows:
+            raise ValueError("no 15-minute history stored; quote all stocks, then fetch their histories")
+        data = {"list": selection.select(rows), "assessed": len(rows), "missing": missing,
+                "rejected": sorted((r for r in rows if not r["passes"]), key=lambda r: -r["rvol"])}
+        with self.db:
+            self.db.execute("INSERT OR REPLACE INTO watchlists VALUES(?,?,?,?)",
+                            (now.date().isoformat(), now.isoformat(), (have["builds"] if have else 0) + 1, json.dumps(data)))
+        return self.watchlist()
+
+    def history_needed(self) -> list[dict]:
+        """Name and instrument token of every universe stock, for fetching histories."""
+        out = []
+        for name in self.cfg["universe"]["equities"]:
+            r = self.db.execute("SELECT data FROM quotes WHERE symbol=?", (f"NSE:{name}",)).fetchone()
+            token = json.loads(r["data"]).get("token") if r else None
+            today = self.now().date().isoformat()
+            have = token and any(b["ts"].startswith(today) for b in self._bars(token))
+            if not have:
+                out.append({"symbol": name, "token": token})
+        return out
+
+    def _selection_rules(self, d) -> None:
+        only = self.cfg.get("selection", {"only_setup": "orb15"})["only_setup"]
+        if d.setup != "orb15":
+            if only:
+                raise Reject(f"only the {only} setup is allowed until it has data (docs/stock-selection.md)")
+            return
+        rules, found = selection.RULES, self.watchlist()
+        if not found:
+            raise Reject("no watchlist today: build it after 09:30")
+        if self.now().strftime("%H:%M") >= rules["no_entry_after"]:
+            raise Reject(f"no orb15 entry after {rules['no_entry_after']}")
+        today = self.db.execute("SELECT COUNT(*) FROM positions WHERE setup='orb15' AND opened_at>=?",
+                                (self.now().date().isoformat(),)).fetchone()[0]
+        if today >= rules["max_per_day"]:
+            raise Reject(f"{rules['max_per_day']} orb15 entries already today")
+        name = d.symbol.split(":")[-1]
+        item = next((x for x in found["list"] if x["symbol"] == name), None)
+        if not item:
+            raise Reject(f"{name} is not on today's watchlist")
+        if d.side != item["side"]:
+            raise Reject(f"{name} is listed as {item['side']} only")
+        q = self._quote(d.symbol)
+        broken = q["ask"] > item["or_high"] if d.side == "BUY" else q["bid"] < item["or_low"]
+        if not broken:
+            raise Reject(f"opening range not broken: {item['or_low']}-{item['or_high']}")
+
     def _open(self, d) -> dict:
         if d.structure != "EQ" and not self.cfg["scope"]["fno"]:
             raise Reject("F&O is out of scope: equity intraday only")
         if d.structure == "EQ":
+            self._selection_rules(d)
             plan = self._plan_equity(d)
         elif d.structure == "SPREAD":
             plan = self._plan_spread(d)

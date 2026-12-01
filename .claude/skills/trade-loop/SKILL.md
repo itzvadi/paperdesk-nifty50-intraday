@@ -25,13 +25,14 @@ nothing more: run this cycle, price from Kite, and let `mark` decide exits. A le
    - Every cycle: `mode=historical`, `instrument_token` 256265, `interval` 5minute, today from 09:15 (it draws the
      dashboard chart). Once a day also `interval` day for the last 10 days (previous close).
    - If a call needs login, use `session` and give the user the login link. Do not trade without data.
-   - **Equity intraday:** one `mode=quote` call with `NSE:<symbol>` for every name in `config.toml`
-     `[universe] equities`, then `.venv/bin/paperdesk screen`. For the 2 or 3 best candidates only, check
-     `mode=historical` 15minute, then re-quote them just before submitting.
-   - **Technicals (for the 2 or 3 candidates only):** fetch `mode=historical` 15minute for the last 10 days and day for
-     the last 3 months, then `.venv/bin/paperdesk technicals <instrument_token>`. Note trend, momentum and the nearest
-     pivot in the rationale. They describe; they are not a signal on their own, and never move a stop to a pivot just
-     to pass the reward:risk check.
+   - **Stock selection (`docs/stock-selection.md`), the only setup allowed is `orb15`:**
+     - At 09:31 (and one optional refresh after 10:30): one `mode=quote` call for every `[universe] equities` name.
+     - `.venv/bin/paperdesk history-needed`, then for each name listed `mode=historical`, `interval` 15minute, from 25
+       calendar days ago to now, plus the same for NIFTY (token 256265). The hook stores them without printing them.
+     - `.venv/bin/paperdesk watchlist` builds and freezes the list. `--show` prints it again.
+     - Entries: only listed names, listed side, after the 09:15-09:30 range breaks, before 11:30, at most 3 a day.
+       Use the list's `stop` and `target`. Quote the stock just before submitting. Never edit the filters to get a name in.
+     - After 11:30: manage open trades only; no scanning.
 4. **Exits.** `.venv/bin/paperdesk mark`.
    **Lessons are in the database.** Run `.venv/bin/paperdesk lessons` before any entry. A new trade must cite, in
    `lessons_applied`, every lesson on its setup plus the three newest, each as `"L<id>: how this entry respects it"`;
@@ -50,16 +51,14 @@ nothing more: run this cycle, price from Kite, and let `mark` decide exits. A le
  "equity": "HOLD BSE ...; screened 50, no other setup because ...",
  "decisions": [
   {"action": "open", "structure": "EQ", "symbol": "NSE:INFY", "side": "SELL", "stop": 1180, "target": 1140,
-   "setup": "vwap-rejection", "rationale": "...", "invalidation": "...", "lessons_applied": ["L3: ..."]},
+   "setup": "orb15", "rationale": "...", "invalidation": "...", "lessons_applied": ["L3: ..."]},
   {"action": "close", "position_id": 2, "reason": "invalidation hit: ..."}
  ]}
 ```
 
    - `equity` is required every cycle: verdict first (TRADE / HOLD / NO TRADE), then the reason.
    - `levels`: the NIFTY prices you are waiting for now (max 4, short labels). Restate them every cycle.
-   - Equity setups, long or short: trend with price on the same side of VWAP, opening-range break and retest, or a
-     rejection at VWAP. Prefer names moving with or clearly against the index. Skip names already near target
-     distance from their day extreme. Square-off is automatic at 15:15; never plan to hold overnight.
+   - `setup` is `orb15` for every entry; the engine rejects anything else.
    - The engine picks the quantity.
    - No trades just to test the system (lesson L4).
    - Reuse the same short `setup` tags so results can be compared.

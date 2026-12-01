@@ -14,6 +14,8 @@ try:
     msg = f"paperdesk captured {done['quotes']} quotes, {done['instruments']} instruments, {done['candles']} candles"
     if done["quotes"] > 10:  # keep bulk replies out of the model's context; `paperdesk screen` summarises them
         compact = [{"type": "text", "text": f"{msg}. Read them with: .venv/bin/paperdesk screen"}]
+    elif done["candles"] > 90:  # long histories are for the code (watchlist, technicals), not for reading
+        compact = [{"type": "text", "text": f"{msg}. Stored for `paperdesk watchlist` and `paperdesk technicals`."}]
 except Exception as e:  # noqa: BLE001 - the desk then has no fresh data and refuses to trade
     msg = f"paperdesk capture FAILED ({type(e).__name__}: {e}); do not trade"
 out = {"hookEventName": "PostToolUse", "additionalContext": msg}

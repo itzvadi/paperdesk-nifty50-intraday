@@ -254,7 +254,7 @@ def snapshot(desk) -> dict:
     book_rows, book_charges, fills = book(desk, quotes, today.isoformat(), hidden)
     rules = {**{k: r[k] for k in ("min_reward_risk", "risk_per_trade_pct")},
              **{k: desk.cfg["market"][k] for k in ("no_entry_after", "square_off")}}
-    return {"rules": rules, "book": book_rows, "book_charges": book_charges, "fills": fills, "limits": limits, "lessons": [x for x in desk.lessons(500) if x["position_id"] not in hidden], "fno": fno, "watcher_age_seconds": watcher_age, "candles": [dict(b) for b in bars], "levels": levels, "nifty_change_pct": change,
+    return {"watchlist": desk.watchlist(), "rules": rules, "book": book_rows, "book_charges": book_charges, "fills": fills, "limits": limits, "lessons": [x for x in desk.lessons(500) if x["position_id"] not in hidden], "fno": fno, "watcher_age_seconds": watcher_age, "candles": [dict(b) for b in bars], "levels": levels, "nifty_change_pct": change,
             "universe": ["NIFTY", "BANKNIFTY", *desk.cfg["universe"]["equities"]], "min_sample": MIN_SAMPLE, "days": [days[k] for k in sorted(days, reverse=True)],
             "time": now.isoformat(timespec="seconds"), "capital": desk.cfg["account"]["capital"],
             "halted": halt.read_text() if halt.exists() else None, "day_pnl": round(day, 2), "week_pnl": round(week, 2), "realised": realised, "unrealised": unrealised,

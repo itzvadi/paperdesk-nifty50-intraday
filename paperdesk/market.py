@@ -31,7 +31,7 @@ def parse(payload) -> tuple[dict, list]:
 
 
 def candles(payload, request: dict | None) -> list[tuple]:
-    """Rows (token, interval, ts, o, h, l, c). A candle reply names no instrument, so the request is needed."""
+    """Rows (token, interval, ts, o, h, l, c, volume). A candle reply names no instrument, so the request is needed."""
     if not request or request.get("mode") != "historical":
         return []
     rows = []
@@ -48,7 +48,7 @@ def candles(payload, request: dict | None) -> list[tuple]:
         elif isinstance(o, dict):
             if {"date", "open", "high", "low", "close"} <= o.keys():
                 rows.append((int(request["instrument_token"]), request["interval"], o["date"],
-                             o["open"], o["high"], o["low"], o["close"]))
+                             o["open"], o["high"], o["low"], o["close"], o.get("volume")))
             else:
                 for v in o.values():
                     walk(v)
@@ -65,7 +65,7 @@ def _quote(v: dict) -> dict | None:
     return {"volume": v.get("volume") or 0, "vwap": v.get("average_price") or 0,
             "prev_close": (v.get("ohlc") or {}).get("close") or 0, "high": (v.get("ohlc") or {}).get("high") or 0,
             "low": (v.get("ohlc") or {}).get("low") or 0, "ts": v["timestamp"], "traded": v.get("last_trade_time"), "last": float(v["last_price"]),
-            "bid": top("buy"), "ask": top("sell")}
+            "bid": top("buy"), "ask": top("sell"), "token": v.get("instrument_token")}
 
 
 def stale(q: dict, now: datetime, max_age: int) -> bool:

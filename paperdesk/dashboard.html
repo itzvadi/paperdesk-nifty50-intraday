@@ -680,6 +680,22 @@ function technicals() {
     view.pivots ? ladder(view, tech.price, trades) : empty("Not enough history for pivots."),
     el("p", {class: "small mute", text: `${view.from ? `Pivots from ${view.from.label}: high ${num(view.from.high)}, low ${num(view.from.low)}, close ${num(view.from.close)}. ` : ""}Yahoo candles to ${when(tech.as_of)}${tech.error ? " (feed failing)" : ""}. Our own rules, not Kite's, so values can differ. Descriptive, not a buy or sell signal.`})];
 }
+// The day's stocks in play, with every number that put them there.
+function watchlistView() {
+  const w = data.watchlist;
+  if (!w) return [empty("No watchlist today. It is built once after 09:30.")];
+  const table = (rows, last) => el("div", {class: "kite scroll"}, el("table", {},
+    el("thead", {}, el("tr", {}, ...["Stock", "Side", "Volume x usual", "ATR %", "Range", "Stop", "Target", "Spread %", last]
+      .map((text, i) => el("th", {class: i > 1 && i < 8 ? "num" : null, text})))),
+    el("tbody", {}, ...rows.map(r => el("tr", {}, el("td", {}, el("b", {text: r.symbol})), el("td", {text: r.side || "-"}),
+      el("td", {class: "num", text: num(r.rvol)}), el("td", {class: "num", text: num(r.atr_pct)}),
+      el("td", {class: "num", text: r.or_low == null ? "-" : `${num(r.or_low)} - ${num(r.or_high)}`}),
+      el("td", {class: "num", text: num(r.stop)}), el("td", {class: "num", text: num(r.target)}), el("td", {class: "num", text: num(r.spread_pct)}),
+      el("td", {class: "why", text: last === "Against NIFTY %" ? num(r.vs_nifty) : r.why_not.join("; ")}))))));
+  return [el("p", {class: "small mute", text: `Built ${w.built_at.slice(11, 16)} from ${w.assessed} stocks${w.missing.length ? `, ${w.missing.length} without history` : ""}. Trade only a break of the range, in the side shown, before 11:30, at most 3 a day.`}),
+    w.list.length ? table(w.list, "Against NIFTY %") : empty("No stock passed every filter today. That means no trade."),
+    el("h2", {class: "block", text: "Highest volume that did not pass"}), table(w.rejected.slice(0, 8), "Why not")];
+}
 function gateStrip() {
   const pill = (label, value, share) => el("span", {class: "gate" + (share >= .9 ? " full" : share >= .7 ? " near" : "")},
     el("span", {class: "mute", text: label}), el("b", {text: value}));
@@ -691,8 +707,9 @@ function overview() {
   const head = el("div", {class: "page"}, el("div", {class: "hero"}, el("span", {class: "mute", text: "Day P&L after charges"}),
     el("span", {class: "fig " + tone(data.day_pnl), text: rs(data.day_pnl)}),
     el("span", {class: "mute small", text: `booked ${rs(data.realised)}, open ${rs(data.unrealised)}`})), gateStrip());
-  const tabbar = tabs("board", [["positions", `Active (${data.positions.length})`], ["closed", `Closed (${closedToday().length})`], ["fills", `Fills (${data.fills.length})`], ["index", "NIFTY chart"]]);
+  const tabbar = tabs("board", [["positions", `Active (${data.positions.length})`], ["closed", `Closed (${closedToday().length})`], ["fills", `Fills (${data.fills.length})`], ["watch", `Watchlist (${data.watchlist ? data.watchlist.list.length : 0})`], ["index", "NIFTY chart"]]);
   if (ui.board === "closed") return [head, tabbar, closedTable()];
+  if (ui.board === "watch") return [head, tabbar, ...watchlistView()];
   if (ui.board === "fills") return [head, tabbar, fillsTable()];
   if (ui.board === "index") return [head, tabbar, ...marketView()];
   return [head, tabbar, positionTable(), selectedChart()];

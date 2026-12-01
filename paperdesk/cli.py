@@ -53,6 +53,8 @@ def main(argv=None) -> int:
     ls.add_argument("position_id", type=int)
     ls.add_argument("text")
     sub.add_parser("lessons")
+    sub.add_parser("watchlist", help="build, or show, today's relative-volume list").add_argument("--show", action="store_true")
+    sub.add_parser("history-needed", help="stocks whose 15-minute history for today is not stored")
     sub.add_parser("technicals", help="factors and pivots from stored Kite candles").add_argument("token", type=int)
     sub.add_parser("halt").add_argument("reason", nargs="?", default="halted by user")
     a = ap.parse_args(argv)
@@ -104,6 +106,10 @@ def main(argv=None) -> int:
             rows = lambda interval: [dict(r) for r in desk.db.execute(  # noqa: E731
                 "SELECT ts, open, high, low, close FROM candles WHERE token=? AND interval=? ORDER BY ts", (a.token, interval))]
             out = technicals.summary(rows("15minute"), rows("day"))
+        elif a.cmd == "watchlist":
+            out = desk.watchlist() if a.show else desk.build_watchlist()
+        elif a.cmd == "history-needed":
+            out = desk.history_needed()
         elif a.cmd == "lessons":
             out = desk.lessons(1000)
         elif a.cmd == "halt":
