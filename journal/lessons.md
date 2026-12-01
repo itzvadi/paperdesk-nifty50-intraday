@@ -10,3 +10,11 @@
 ## #2 range-breakdown (2026-12-01) net -1250
 - Outcome: Short from 1368.03 never followed through: low 1367.7 in 30 minutes, then a 12:05 spike on 496k shares with NIFTY took the 1374.6 stop. Filled 1375.78, net -1249.64 (-1.12R). Stop and size were as planned; the overshoot past the stop cost about 170.
 - Lesson L3: Short a stock breakdown only while NIFTY is also making new lows. Here NIFTY sat flat above its day low 25864 and one index bounce reversed the stock. If there is no new low within 15 minutes, treat the breakdown as failing.
+
+## #4 system-test (2026-12-01) net -6490
+- Outcome: System test, no market signal. One December NIFTY future short from 26012.2; NIFTY broke up after midday and the 26085 stop filled at 26096.61. Net -6490.31 (-1.10R), of which charges 1003.66. The automatic F&O stop path worked.
+- Lesson L4: A system test should prove the path and then close at once. Holding a full futures lot as a test cost more than every strategy trade today combined; do not hold test positions for market exposure.
+
+## #3 system-test (2026-12-01) net -1077
+- Outcome: System test, no market signal. Bear put spread 25900/25700 for a net 84.89, closed at 70.48 when NIFTY broke up. Net -1076.71. Two-leg fill, marking and manual close all worked; its planned reward:risk after charges was below 1.
+- Lesson L5: Check reward:risk after charges before any spread, not only for futures and options: take a spread only when it is at least 1.5.
