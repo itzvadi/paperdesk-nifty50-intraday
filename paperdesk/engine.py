@@ -520,7 +520,8 @@ class Desk:
                 "unreviewed": self._unreviewed(), "lessons": self.lessons()}
 
     def report(self) -> dict:
-        rows = self.db.execute("SELECT * FROM positions WHERE status='closed' ORDER BY closed_at, id").fetchall()
+        closed = self.db.execute("SELECT * FROM positions WHERE status='closed' ORDER BY closed_at, id").fetchall()
+        rows = [p for p in closed if not p["setup"].startswith("system-test")]  # plumbing tests say nothing about edge
 
         def stats(rs):
             r = [p["net"] / p["risk"] for p in rs]
@@ -536,6 +537,7 @@ class Desk:
             drawdown = max(drawdown, peak - equity)
         out = stats(rows)
         out["max_drawdown"] = round(drawdown, 2)
+        out["system_tests"] = len(closed) - len(rows)
         out["by_setup"] = {s: stats([p for p in rows if p["setup"] == s]) for s in sorted({p["setup"] for p in rows})}
         if out["trades"] < MIN_SAMPLE:
             out["verdict"] = f"too few trades to judge ({out['trades']} of {MIN_SAMPLE})"

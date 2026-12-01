@@ -457,7 +457,7 @@ function overview() {
   const lead = quote("NIFTY 50", spot, "lead");
   lead.querySelector(".fig").id = "niftyfig";
   if (chg != null) lead.append(el("span", {id: "niftychg", class: tone(chg), text: `${chg > 0 ? "+" : ""}${chg}% today`}));
-  const results = data.closed.slice().reverse().slice(-data.min_sample);
+  const results = data.closed.filter(c => !c.setup.startsWith("system-test")).reverse().slice(-data.min_sample);
   const meters = data.limits.map(l => {
     const f = l.unit === "rs" ? rs : num, share = Math.min(100, l.used / l.limit * 100);
     return el("div", {}, el("div", {class: "row"}, el("span", {text: l.name}), el("span", {class: "mute small", text: `${f(l.used)} of ${f(l.limit)}`})),
@@ -475,7 +475,7 @@ function overview() {
       el("div", {}, el("h2", {text: "Is there an edge?"}),
         el("div", {class: "score", role: "img", "aria-label": `${r.trades} of ${data.min_sample} trades closed`},
           ...Array.from({length: data.min_sample}, (_, i) => el("i", {class: results[i] ? (results[i].net > 0 ? "w" : "l") : null}))),
-        el("div", {class: "small mute", text: r.verdict}),
+        el("div", {class: "small mute", text: r.verdict + (r.system_tests ? `. ${r.system_tests} system test trades excluded.` : "")}),
         el("div", {class: "stats"}, stat("Closed net", r.trades ? rs(r.net) : "-", tone(r.net)), stat("Expectancy", r.trades ? r.expectancy_r + " R" : "-", tone(r.expectancy_r)),
           stat("Win rate", r.trades ? r.win_pct + "%" : "-"), stat("Charges", r.trades ? rs(r.costs) : "-"), stat("Drawdown", r.trades ? rs(r.max_drawdown) : "-")),
         el("h2", {text: "Risk used"}), ...meters, el("div", {class: "small mute", text: `Virtual capital ${rs(data.capital)}. Checks the market about every 10 minutes; trades only on a setup, at most 6 new entries a day.`})))

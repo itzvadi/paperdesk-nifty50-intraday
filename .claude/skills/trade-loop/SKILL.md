@@ -68,6 +68,8 @@ nothing more: run this cycle, price from Kite, and let `mark` decide exits. A le
      rejection at VWAP. Prefer names moving with or clearly against the index. Skip names already near target
      distance from their day extreme. Square-off is automatic at 15:15; never plan to hold overnight.
    - The engine picks the quantity. Option stop/target are premiums. Spread percentages are of max loss / max profit.
+   - A trade taken only to exercise the system uses `setup: "system-test"`, says so in the rationale and in the
+     lesson citation, and is excluded from the edge verdict. Never disguise a forced trade as a strategy setup.
    - Reuse the same short `setup` tags so results can be compared.
    - Name an `invalidation` you can check next cycle, and close when it happens.
    - Do not trade to be busy. No clear setup means no trade. Never chase after a loss.

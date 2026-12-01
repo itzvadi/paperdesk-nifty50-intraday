@@ -263,3 +263,13 @@ def test_hook_script_ingests_a_post_tool_use_event(tmp_path, clock):
                        text=True, capture_output=True, env={**os.environ, "PAPERDESK_DATA": str(tmp_path)})
     assert p.returncode == 0, p.stderr
     assert "1 quotes" in p.stdout
+
+
+def test_system_test_trades_are_listed_but_never_judged_as_edge(desk, feed):
+    feed(ce1=(99.9, 100.0))
+    submit(desk, buy_option(setup="system-test"))
+    feed(ce1=(79, 79.1))
+    desk.mark()
+    rep = desk.report()
+    assert rep["trades"] == 0 and rep["net"] == 0 and rep["system_tests"] == 1
+    assert rep["by_setup"] == {} and "0 of 30" in rep["verdict"]
