@@ -100,6 +100,14 @@ dt{font-size:12px;color:var(--mute);margin-top:14px}dd{margin:0;overflow-wrap:an
 .node text{fill:var(--ink);font:600 13px var(--words)}.node text.sub{fill:var(--mute);font:11px var(--words)}
 .edge{fill:none;stroke:var(--mute);stroke-width:1.3}.elabel{fill:var(--mute);font:11px var(--words)}
 .zone{fill:none;stroke:var(--rule);stroke-width:1}
+.badge{display:inline-block;font-size:12px;border:1px solid var(--rule);border-radius:4px;padding:1px 7px;margin-right:5px;white-space:nowrap}
+.badge.eq{border-color:var(--cobalt);color:var(--cobalt)}.badge.fo{border-color:var(--level);color:var(--level-ink)}
+.badge.long{color:var(--up);border-color:var(--up)}.badge.short{color:var(--down);border-color:var(--down)}
+.trade{background:var(--sheet);border:1px solid var(--rule);border-radius:10px;padding:14px 16px;margin-bottom:18px}
+.trade .plot{height:340px;margin:14px 128px 30px 0}
+.facts{display:flex;flex-wrap:wrap;gap:6px 26px;margin-top:8px}.facts .fig{font-size:20px;display:block}
+.key{display:flex;flex-wrap:wrap;gap:4px 16px;font-size:12px;color:var(--mute)}.key i{display:inline-block;width:16px;border-top:2px solid;margin-right:5px;vertical-align:middle}
+@media (max-width:860px){.trade .plot{height:260px;margin-right:104px}}
 </style>
 <link rel="icon" href="data:,">
 </head>
@@ -110,7 +118,7 @@ dt{font-size:12px;color:var(--mute);margin-top:14px}dd{margin:0;overflow-wrap:an
     <nav id="nav" aria-label="Views"></nav>
     <div class="controls">
       <span id="status" class="mute">connecting</span>
-      <button id="pause" aria-pressed="false">Pause</button>
+      <button id="pause" aria-pressed="false">Pause refresh</button>
       <button id="theme">Theme</button>
     </div>
   </div>
@@ -190,10 +198,19 @@ function lineChart(points, key, format, emptyText) {
   return el("div", {}, box, el("div", {class: "row k"}, el("span", {text: when(points[0].ts)}), el("span", {text: `low ${format(lo)} · high ${format(hi)}`}), el("span", {text: when(points.at(-1).ts)})));
 }
 
+const PRODUCT = {EQ: "Equity intraday", FUT: "Futures", OPTION: "Option", SPREAD: "Option spread"};
 const actionText = a => {
-  const res = a.result || {}, what = [a.action, a.structure, a.symbol || a.buy, a.sell, a.position_id].filter(Boolean).join(" ");
-  return `${what}: ${res.status || "?"}${res.reasons && res.reasons.length ? ": " + res.reasons.join("; ") : ""}`;
+  const res = a.result || {}, name = s => (s || "").split(":").pop();
+  let what;
+  if (a.action === "close") what = `Close position ${a.position_id}`;
+  else if (a.structure === "SPREAD") what = `Open ${PRODUCT.SPREAD}: buy ${name(a.buy)}, sell ${name(a.sell)}`;
+  else what = `Open ${PRODUCT[a.structure] || a.structure}: ${a.structure === "OPTION" ? "buy" : a.side === "SELL" ? "short" : "long"} ${name(a.symbol)}`;
+  const outcome = res.status === "filled" ? `filled ${res.qty} at ${num(res.entry)}, risk ${rs(res.risk)}` : res.status || "?";
+  return `${what}: ${outcome}${res.reasons && res.reasons.length ? " (" + res.reasons.join("; ") + ")" : ""}`;
 };
+const EXITS = {target: "Target hit", stop: "Stopped out", square_off: "Auto square-off", expiry: "Closed at expiry",
+  square_off_missed: "Square-off missed (desk was off)", expired_settled_late: "Settled late (desk was off)"};
+const exitText = r => EXITS[r] || (r || "").replace(/^claude: /, "Closed by Claude: ");
 const kindOf = d => !d.actions.length ? "none" : d.actions.some(a => a.result.status === "rejected") ? "rejected" : "traded";
 const KIND = {none: ["No trade", "mute"], traded: ["Traded", "up"], rejected: ["Rejected", "warn"]};
 
@@ -272,10 +289,8 @@ function waiting() {
       el("span", {class: "small mute", text: gap == null ? "" : `${num(Math.round(Math.abs(gap)))} points ${gap > 0 ? "above" : "below"}`})),
       el("div", {text: l.label}));
   });
-  return el("div", {class: "wait"}, el("h2", {text: data.positions.length ? "Watching" : "Claude is waiting for"}),
-    ...(rows.length ? rows : [el("div", {class: "waitrow mute", text: "No price levels in the latest decision."})]),
-    ...data.positions.map(p => el("button", {onclick: () => go("positions")}, el("div", {class: "row"},
-      el("b", {text: `Position ${p.id}`}), el("b", {class: tone(p.open_pnl), text: rs(p.open_pnl)})), el("div", {class: "small mute", text: p.symbols.join("  ")}))));
+  return el("div", {class: "wait"}, el("h2", {text: "NIFTY levels Claude is waiting for"}),
+    ...(rows.length ? rows : [el("div", {class: "waitrow mute", text: "No price levels in the latest decision."})]));
 }
 
 function chartNote() {
@@ -309,9 +324,114 @@ function paintLive() {  // redraw only the chart parts so the rest of the page d
 async function liveTick() {
   if (ui.paused) return;
   try { live = await (await fetch("/live", {cache: "no-store"})).json(); } catch { return; }
-  if (data) paintLive();
+  for (const p of data?.positions || []) {
+    if (p.structure !== "EQ") continue;
+    try { stock[p.underlying] = await (await fetch("/live?symbol=" + encodeURIComponent(p.underlying), {cache: "no-store"})).json(); } catch {}
+  }
+  if (data) { paintLive(); paintTrades(); }
 }
 async function loadDays() { try { pastDays = (await (await fetch("/history", {cache: "no-store"})).json()).days; } catch {} }
+
+// ---- one chart per open trade
+const stock = {};
+function badges(t) {
+  const bearish = /Short|Bear|put/.test(t.side) && !/Bull/.test(t.side);
+  return el("span", {}, el("span", {class: "badge " + (t.product === "Equity intraday" ? "eq" : "fo"), text: t.product}),
+    el("span", {class: "badge " + (bearish ? "short" : "long"), text: t.side}), el("span", {class: "badge", text: t.horizon}));
+}
+const chartName = p => p.structure === "EQ" ? p.underlying : p.underlying === "NIFTY" ? "" : null;  // F&O shows its index; only NIFTY has a feed
+
+function tradeChart(p) {
+  const name = chartName(p), series = name === "" ? live : stock[name];
+  const bars = series?.candles || [];
+  if (name === null || !bars.length) return empty(name === null ? "No live chart for this underlying yet." : "Loading the chart.");
+  const eq = p.structure === "EQ", last = series.price ?? bars.at(-1).close;
+  // Option premiums are on a different scale from the index, so only equity draws price lines for the trade itself.
+  const lines = eq ? [["Target", p.target, "var(--up)", ""], ["Entry", p.entry, "var(--ink)", "2 3"], ["Stop", p.stop, "var(--down)", ""]] : [];
+  const dayHigh = Math.max(...bars.map(b => b.high)), dayLow = Math.min(...bars.map(b => b.low));
+  lines.push(["Day high", dayHigh, "var(--mute)", "1 4"], ["Day low", dayLow, "var(--mute)", "1 4"]);
+  const all = [...bars.flatMap(b => [b.high, b.low]), ...lines.map(l => l[1])];
+  const lo = Math.min(...all), hi = Math.max(...all), pad = (hi - lo) * .06 || 1;
+  const SLOTS = Math.max(75, bars.length), x = i => (i + .5) / SLOTS * 100, y = v => (hi + pad - v) / (hi - lo + 2 * pad) * 100;
+  const root = svg("svg", {viewBox: "0 0 100 100", preserveAspectRatio: "none", role: "img", "aria-label": `${p.underlying} chart, last ${num(last)}`});
+  const line = (x1, x2, y1, y2, stroke, extra) => svg("line", {x1, x2, y1, y2, stroke, "vector-effect": "non-scaling-stroke", ...extra});
+  const box = el("div", {class: "plot"}, root);
+  if (eq) {  // shade risk below the entry and reward beyond it
+    for (const [a, b, color] of [[p.entry, p.stop, "var(--down)"], [p.entry, p.target, "var(--up)"]])
+      root.append(svg("rect", {x: 0, width: 100, y: Math.min(y(a), y(b)), height: Math.abs(y(a) - y(b)), fill: color, opacity: .08}));
+  }
+  bars.forEach((b, i) => {
+    const color = b.close >= b.open ? "var(--up)" : "var(--down)";
+    root.append(line(x(i), x(i), y(b.high), y(b.low), color), svg("rect", {x: x(i) - .38 * 100 / SLOTS, width: .76 * 100 / SLOTS,
+      y: y(Math.max(b.open, b.close)), height: Math.max(.35, Math.abs(y(b.open) - y(b.close))), fill: color}));
+  });
+  for (const [key, color] of [["vwap", "var(--level)"], ["ema20", "var(--cobalt)"]]) {
+    const pts = bars.map((b, i) => b[key] == null ? null : `${x(i)},${y(b[key])}`).filter(Boolean);
+    if (pts.length > 1) root.append(svg("polyline", {points: pts.join(" "), fill: "none", stroke: color, "stroke-width": 1.5, "vector-effect": "non-scaling-stroke"}));
+  }
+  const used = [];
+  for (const [label, value, color, dash] of [...lines, ["Now", last, "", ""]]) {
+    if (color) root.append(line(0, 100, y(value), y(value), color, {"stroke-dasharray": dash, "stroke-width": dash === "1 4" ? 1 : 1.6}));
+    if (used.some(u => Math.abs(u - y(value)) < 4.5)) continue;  // trade lines come first, so they keep their label
+    used.push(y(value));
+    box.append(el("span", {class: "axis" + (label === "Now" ? " now" : ""), style: `top:${y(value)}%${color && label !== "Entry" ? ";color:" + color : ""}`, text: `${label} ${num(value)}`}));
+  }
+  const entryAt = bars.findLastIndex(b => b.ts.slice(0, 16) <= p.opened_at.slice(0, 16));
+  if (entryAt >= 0) {
+    root.append(line(x(entryAt), x(entryAt), 0, 100, "var(--cobalt)", {"stroke-dasharray": "4 4"}));
+    box.append(el("span", {class: "time", style: `left:${x(entryAt)}%;top:-18px;color:var(--cobalt)`, text: "entered " + p.opened_at.slice(11, 16)}));
+  }
+  for (let i = 0; i < bars.length; i += Math.max(6, Math.ceil(bars.length / 6)))
+    box.append(el("span", {class: "time", style: `left:${x(i)}%`, text: bars[i].ts.slice(11, 16)}));
+  const cross = line(0, 0, 0, 100, "var(--mute)", {visibility: "hidden"}), tip = el("div", {class: "tip"});
+  tip.hidden = true; root.append(cross); box.append(tip);
+  box.onpointermove = e => {
+    const r = root.getBoundingClientRect(), i = Math.max(0, Math.min(bars.length - 1, Math.floor((e.clientX - r.left) / r.width * SLOTS))), b = bars[i];
+    cross.setAttribute("x1", x(i)); cross.setAttribute("x2", x(i)); cross.setAttribute("visibility", "visible");
+    tip.hidden = false; tip.textContent = [b.ts.slice(11, 16), `open  ${num(b.open)}`, `high  ${num(b.high)}`, `low   ${num(b.low)}`, `close ${num(b.close)}`,
+      b.vwap ? `VWAP  ${num(b.vwap)}` : "", `EMA20 ${num(b.ema20)}`].filter(Boolean).join("\n");
+    tip.style.left = x(i) > 60 ? "" : `calc(${x(i)}% + 12px)`; tip.style.right = x(i) > 60 ? `calc(${100 - x(i)}% + 12px)` : "";
+  };
+  box.onpointerleave = () => { tip.hidden = true; cross.setAttribute("visibility", "hidden"); };
+  return box;
+}
+
+function signals(p) {
+  const series = chartName(p) === "" ? live : stock[chartName(p)], bars = series?.candles || [];
+  if (p.structure !== "EQ" || !bars.length) return null;
+  const long = p.trade.side === "Long", last = series.price ?? bars.at(-1).close, b = bars.at(-1);
+  const check = (label, good) => el("span", {class: "badge " + (good ? "long" : "short"), text: label});
+  const unit = Math.abs(p.entry - p.stop), r = (long ? last - p.entry : p.entry - last) / unit;
+  return el("div", {}, b.vwap ? check(last >= b.vwap ? "Above VWAP" : "Below VWAP", (last >= b.vwap) === long) : null,
+    check(last >= b.ema20 ? "Above 20 EMA" : "Below 20 EMA", (last >= b.ema20) === long),
+    check(`${r >= 0 ? "+" : ""}${r.toFixed(2)} R on chart price`, r >= 0),
+    el("span", {class: "badge", text: `${num(Math.abs(last - p.stop))} to stop`}), el("span", {class: "badge", text: `${num(Math.abs(p.target - last))} to target`}));
+}
+
+function tradeCard(p) {
+  const fact = (label, value, cls) => el("div", {}, el("span", {class: "small mute", text: label}), el("span", {class: "fig " + (cls || ""), text: value}));
+  const details = () => drawer(`${p.trade.name}: ${p.trade.product}, ${p.trade.side}`, [["Contracts", p.symbols.join("  ")], ["Setup", p.setup], ["Why", p.rationale],
+    ["Invalid if", p.invalidation], ["Planned risk", rs(p.risk)], ["Opened", when(p.opened_at)]]);
+  const eq = p.structure === "EQ";
+  return el("div", {class: "trade", "data-trade": p.id},
+    el("div", {class: "row"}, el("div", {}, el("b", {style: "font-size:18px;margin-right:10px", text: p.trade.name}), badges(p.trade)),
+      el("button", {class: "small", style: "color:var(--cobalt)", text: "Why this trade", onclick: details})),
+    el("div", {class: "facts"}, fact("Open P&L (Kite price)", rs(p.open_pnl), tone(p.open_pnl)), fact("Quantity", num(p.qty)), fact(eq ? "Entry" : "Net entry", num(p.entry)),
+      fact(eq ? "Stop" : "Stop level", num(p.stop), "down"), fact(eq ? "Target" : "Target level", num(p.target), "up"), fact("At risk", rs(p.risk)), fact("Price checked", ago(p.age_seconds))),
+    el("div", {style: "margin-top:10px"}, signals(p)),
+    tradeChart(p),
+    el("div", {class: "key"}, el("span", {}, el("i", {style: "border-color:var(--level)"}), "VWAP"), el("span", {}, el("i", {style: "border-color:var(--cobalt)"}), "20 EMA"),
+      el("span", {text: eq ? "Chart: Yahoo, every 10 seconds. Stops are checked on Kite prices about every 10 minutes." : "Index chart. Option stop and target are premium levels, shown above."})),
+    el("div", {class: "small", style: "margin-top:6px", text: "Invalid if: " + p.invalidation}));
+}
+const openTrades = () => data.positions.map(tradeCard);
+
+function paintTrades() {
+  for (const p of data?.positions || []) {
+    const old = document.querySelector(`[data-trade="${p.id}"]`);
+    if (old && !old.matches(":hover")) old.replaceWith(tradeCard(p));
+  }
+}
 
 function overview() {
   const r = data.report, spot = liveSpot(), chg = liveChange();
@@ -328,8 +448,10 @@ function overview() {
   });
   const stat = (label, value, cls) => el("div", {}, el("span", {class: "small mute", text: label}), el("span", {class: "fig " + (cls || ""), text: value}));
   return [
+    data.positions.length ? el("div", {class: "page"}, el("h2", {text: "Open trades"}), ...openTrades()) : null,
     el("div", {class: "quotes"}, lead, quote("Bank Nifty", data.market["NSE:NIFTY BANK"]), quote("India VIX", data.market["NSE:INDIA VIX"]),
-      el("div", {class: "day"}, el("span", {class: "small mute", text: "Day P&L after charges"}), el("span", {class: "fig " + tone(data.day_pnl), style: "font-size:36px", text: rs(data.day_pnl)}))),
+      el("div", {class: "day"}, el("span", {class: "small mute", text: "Day P&L after charges"}), el("span", {class: "fig " + tone(data.day_pnl), style: "font-size:36px", text: rs(data.day_pnl)}),
+        el("span", {class: "small mute", text: `Booked ${rs(data.realised)}, open ${rs(data.unrealised)}${data.positions.length ? ", price checked " + ago(Math.max(...data.positions.map(p => p.age_seconds ?? 0))) : ""}`}))),
     chartBar(), el("div", {class: "tape", id: "tape"}, tape(), waiting()),
     el("div", {class: "cols"},
       el("div", {}, el("h2", {text: "Decisions"}), data.decisions.length ? el("div", {class: "timeline"}, ...data.decisions.slice(0, 6).map(decisionItem)) : empty("No decisions yet.")),
@@ -337,28 +459,16 @@ function overview() {
         el("div", {class: "score", role: "img", "aria-label": `${r.trades} of ${data.min_sample} trades closed`},
           ...Array.from({length: data.min_sample}, (_, i) => el("i", {class: results[i] ? (results[i].net > 0 ? "w" : "l") : null}))),
         el("div", {class: "small mute", text: r.verdict}),
-        el("div", {class: "stats"}, stat("Closed net", rs(r.net), tone(r.net)), stat("Expectancy", r.expectancy_r + " R", tone(r.expectancy_r)),
-          stat("Win rate", r.win_pct + "%"), stat("Charges", rs(r.costs)), stat("Drawdown", rs(r.max_drawdown))),
+        el("div", {class: "stats"}, stat("Closed net", r.trades ? rs(r.net) : "-", tone(r.net)), stat("Expectancy", r.trades ? r.expectancy_r + " R" : "-", tone(r.expectancy_r)),
+          stat("Win rate", r.trades ? r.win_pct + "%" : "-"), stat("Charges", r.trades ? rs(r.costs) : "-"), stat("Drawdown", r.trades ? rs(r.max_drawdown) : "-")),
         el("h2", {text: "Risk used"}), ...meters, el("div", {class: "small mute", text: `Virtual capital ${rs(data.capital)}. Checks the market about every 10 minutes; trades only on a setup, at most 6 new entries a day.`})))
   ];
 }
 
 function positions() {
   if (!data.positions.length) return [el("div", {class: "page"}, panel("Open positions", empty("Flat. A position appears here when the desk fills a trade.")))];
-  return data.positions.map(p => {
-    const lo = Math.min(p.stop, p.target), hi = Math.max(p.stop, p.target), single = p.symbols.length === 1;
-    const value = p.last == null ? null : single ? p.last : p.last - p.entry;
-    const at = value == null ? null : Math.max(0, Math.min(100, (value - p.stop) / (p.target - p.stop) * 100));
-    return el("button", {class: "position", onclick: () => drawer(`Position #${p.id}`, [["Contracts", p.symbols.join("  ")], ["Quantity", String(p.qty)],
-        ["Entry", num(p.entry)], ["Last seen", num(p.last)], [single ? "Stop" : "Stop (P&L per unit)", num(p.stop)], [single ? "Target" : "Target (P&L per unit)", num(p.target)],
-        ["Planned risk", rs(p.risk)], ["Expiry", p.expiry], ["Horizon", p.horizon], ["Type", p.structure === "EQ" ? "Equity intraday" : "F&O " + p.structure], ["Setup", p.setup], ["Rationale", p.rationale], ["Invalid if", p.invalidation], ["Opened", when(p.opened_at)]])},
-      el("div", {class: "row"}, el("b", {text: `#${p.id} ${p.symbols.join("  ")}`}), el("b", {class: tone(p.open_pnl), text: rs(p.open_pnl)})),
-      el("div", {class: "k", text: `${p.qty} qty · entry ${num(p.entry)} · last ${num(p.last)} · price seen ${ago(p.age_seconds)}`}),
-      el("div", {class: "track"}, at == null ? null : el("i", {style: `left:${at}%`})),
-      el("div", {class: "row k"}, el("span", {text: "stop " + num(single ? p.stop : lo)}), el("span", {text: "target " + num(single ? p.target : hi)})));
-  });
+  return [el("div", {class: "page"}, ...openTrades())];
 }
-
 function historyRows() {
   const q = ui.q.toLowerCase();
   const rows = data.closed.filter(c => (ui.setup === "all" || c.setup === ui.setup)
@@ -370,14 +480,14 @@ function historyRows() {
 function historyTable() {
   const rows = historyRows();
   if (!rows.length) return empty(data.closed.length ? "No trade matches these filters." : "No closed trades yet.");
-  const cols = [["closed_at", "Closed", c => when(c.closed_at)], ["setup", "Setup", c => c.setup], [null, "Contracts", c => c.symbols.join("  ")], ["qty", "Qty", c => c.qty],
-    ["entry", "Entry", c => num(c.entry)], ["exit", "Exit", c => num(c.exit)], ["costs", "Charges", c => rs(c.costs)], ["net", "Net", c => rs(c.net)], [null, "R", c => (c.net / c.risk).toFixed(2)], ["exit_reason", "Why closed", c => c.exit_reason]];
+  const cols = [["closed_at", "Closed", c => when(c.closed_at)], ["setup", "Setup", c => c.setup], [null, "Type", c => badges(c.trade)], [null, "Contracts", c => c.symbols.join("  ")], ["qty", "Qty", c => c.qty],
+    ["entry", "Entry", c => num(c.entry)], ["exit", "Exit", c => num(c.exit)], ["costs", "Charges", c => rs(c.costs)], ["net", "Net", c => rs(c.net)], [null, "R", c => (c.net / c.risk).toFixed(2)], ["exit_reason", "Why closed", c => exitText(c.exit_reason)]];
   const head = el("tr", {}, ...cols.map(([key, label]) => el("th", {}, key ? el("button", {text: label + (ui.sort[0] === key ? (ui.sort[1] > 0 ? " ▲" : " ▼") : ""),
     onclick: () => { ui.sort = [key, ui.sort[0] === key ? -ui.sort[1] : -1]; paintHistory(); }}) : document.createTextNode(label))));
   const body = rows.map(c => {
     const open = () => drawer(`Trade #${c.id}`, [["Contracts", c.symbols.join("  ")], ["Net after charges", rs(c.net)], ["Planned risk", rs(c.risk)], ["Entry → exit", `${num(c.entry)} → ${num(c.exit)}`],
-      ["Why closed", c.exit_reason], ["Outcome review", c.outcome || "not reviewed yet"], ["Lesson", c.lesson || "not reviewed yet"], ["Opened", when(c.opened_at)], ["Closed", when(c.closed_at)]]);
-    const tr = el("tr", {tabindex: "0", onclick: open}, ...cols.map(([key, , get]) => el("td", {class: key === "net" ? tone(c.net) : null, text: get(c)})));
+      ["Type", `${c.trade.product}, ${c.trade.side}, ${c.trade.horizon}`], ["Why closed", exitText(c.exit_reason)], ["Outcome review", c.outcome || "not reviewed yet"], ["Lesson", c.lesson || "not reviewed yet"], ["Opened", when(c.opened_at)], ["Closed", when(c.closed_at)]]);
+    const tr = el("tr", {tabindex: "0", onclick: open}, ...cols.map(([key, , get]) => el("td", {class: key === "net" ? tone(c.net) : null}, get(c))));
     tr.onkeydown = e => { if (e.key === "Enter") open(); };
     return tr;
   });
@@ -547,6 +657,7 @@ async function tick() {
     if (!res.ok) throw new Error(await res.text());
     data = await res.json();
     header();
+    if (data.positions.some(p => p.structure === "EQ" && !stock[p.underlying])) liveTick();
     const newest = data.decisions[0] && data.decisions[0].cycle_id;
     if (lastCycle && newest !== lastCycle) toast("New decision logged");
     lastCycle = newest;
@@ -565,7 +676,7 @@ function route() {
   ui.q = "";
   render();
 }
-$("pause").onclick = () => { ui.paused = !ui.paused; $("pause").setAttribute("aria-pressed", ui.paused); $("pause").textContent = ui.paused ? "Resume" : "Pause"; tick(); };
+$("pause").onclick = () => { ui.paused = !ui.paused; $("pause").setAttribute("aria-pressed", ui.paused); $("pause").textContent = ui.paused ? "Resume refresh" : "Pause refresh"; tick(); };
 function theme(t) { document.documentElement.dataset.theme = t; store.set("theme", t); }
 $("theme").onclick = () => theme(document.documentElement.dataset.theme === "dark" ? "light" : "dark");
 loadDays().then(() => data && render());

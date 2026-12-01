@@ -140,18 +140,24 @@ class Desk:
     def _gross(legs, qty) -> float:
         return sum(x["sign"] * (x["exit"] - x["entry"]) for x in legs) * qty
 
+    def _net_if_closed(self, p, legs) -> float:
+        """Open P&L after entry charges and the estimated charges to exit now."""
+        return round(self._gross(legs, p["qty"]) - p["entry_costs"] - self._costs(legs, p["qty"], "exit"), 2)
+
+    def _realised(self, since: str) -> float:
+        return self.db.execute("SELECT COALESCE(SUM(net),0) FROM positions WHERE status='closed' AND closed_at>=?",
+                               (since,)).fetchone()[0]
+
     def _pnl(self) -> tuple[float, float]:
         today = self.now().date()
         monday = (today - timedelta(days=today.weekday())).isoformat()
-        total = lambda since: self.db.execute(  # noqa: E731
-            "SELECT COALESCE(SUM(net),0) FROM positions WHERE status='closed' AND closed_at>=?", (since,)).fetchone()[0]
         unreal = 0.0
         for p in self._open_rows():
             try:
-                unreal += self._gross(self._exit_legs(p), p["qty"]) - p["entry_costs"]
+                unreal += self._net_if_closed(p, self._exit_legs(p))
             except Reject:
                 unreal -= p["risk"]  # cannot value it: assume the worst planned loss
-        return total(today.isoformat()) + unreal, total(monday) + unreal
+        return self._realised(today.isoformat()) + unreal, self._realised(monday) + unreal
 
     def _unreviewed(self) -> list[dict]:
         return [dict(r) for r in self.db.execute(
@@ -471,7 +477,7 @@ class Desk:
             try:
                 legs = self._exit_legs(p)
                 row["now"] = self._value(legs, "exit")
-                row["open_pnl"] = round(self._gross(legs, p["qty"]) - p["entry_costs"], 2)
+                row["open_pnl"] = self._net_if_closed(p, legs)
             except Reject as e:
                 row["now"], row["open_pnl"] = None, None
                 row["warning"] = str(e)

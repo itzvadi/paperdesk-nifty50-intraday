@@ -15,7 +15,7 @@ def reply(*rows):
 def test_one_minute_bars_are_grouped_into_five_minute_candles_skipping_gaps():
     bars = feed.candles(reply((9, 15, 10, 12, 9, 11), (9, 16, 11, 15, 11, 14), (9, 19, None, None, None, None),
                               (9, 20, 14, 14, 8, 9)), minutes=5)
-    assert bars == [{"ts": "2026-12-01T09:15:00+05:30", "open": 10, "high": 15, "low": 9, "close": 14},
+    assert [{k: b[k] for k in ("ts", "open", "high", "low", "close")} for b in bars] == [{"ts": "2026-12-01T09:15:00+05:30", "open": 10, "high": 15, "low": 9, "close": 14},
                     {"ts": "2026-12-01T09:20:00+05:30", "open": 14, "high": 14, "low": 8, "close": 9}]
 
 
@@ -41,3 +41,20 @@ def test_feed_failure_with_nothing_cached_returns_no_candles():
     f = feed.Feed(lambda url: {"chart": {"result": None}})
     r = f.live()
     assert r["candles"] == [] and r["price"] is None and r["error"]
+
+
+def test_stock_candles_carry_vwap_and_ema_from_volume():
+    r = reply((9, 15, 10, 12, 9, 12), (9, 20, 12, 18, 12, 18))
+    r["chart"]["result"][0]["indicators"]["quote"][0]["volume"] = [100, 300]
+    urls = []
+    f = feed.Feed(lambda url: urls.append(url) or r)
+    bars = f.live("M&M")["candles"]
+    assert "M%26M.NS" in urls[0]
+    assert bars[0]["vwap"] == 11 and bars[1]["vwap"] == 14.75     # typical 11 then 16, weighted 100:300
+    assert bars[0]["ema20"] == 12 and 12 < bars[1]["ema20"] < 18
+
+
+def test_a_candle_without_volume_keeps_the_running_vwap():
+    r = reply((9, 15, 10, 12, 9, 12), (9, 20, 12, 12, 12, 12))
+    r["chart"]["result"][0]["indicators"]["quote"][0]["volume"] = [100, 0]
+    assert feed.candles(r)[1]["vwap"] == 11

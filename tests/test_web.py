@@ -120,3 +120,52 @@ def test_server_serves_candles_from_the_feed_without_storing_them(desk):
         server.server_close()
     assert desk.db.execute("SELECT COUNT(*) FROM quotes").fetchone()[0] == 0
     assert desk.db.execute("SELECT COUNT(*) FROM candles").fetchone()[0] == 0
+
+
+def test_every_trade_says_what_kind_it_is(desk, feed, clock):
+    from tests.test_engine import spread
+    feed(ce1=(99.9, 100.0), ce2=(40.0, 40.05))
+    submit(desk, spread())
+    t = web.snapshot(desk)["positions"][0]["trade"]
+    assert t == {"product": "Option spread", "side": "Bull call spread", "horizon": "Intraday", "name": "NIFTY"}
+
+
+def test_equity_trade_label_and_stock_chart_endpoint(desk, clock):
+    from paperdesk import feed as feed_module
+    from tests.test_equity import put, trade
+    from tests.test_feed import reply
+
+    put(desk, clock)
+    submit(desk, trade(side="SELL", stop=1010, target=970))
+    assert web.snapshot(desk)["positions"][0]["trade"] == {"product": "Equity intraday", "side": "Short",
+                                                          "horizon": "Intraday", "name": "INFY"}
+    f = feed_module.Feed(lambda url: reply((9, 15, 10, 12, 9, 11)))
+    server = web.make_server(lambda: desk.__class__(desk.dir, desk.cfg, desk.now), port=0, feed=f)
+    threading.Thread(target=server.serve_forever, daemon=True).start()
+    url = f"http://127.0.0.1:{server.server_address[1]}"
+    try:
+        assert json.load(urllib.request.urlopen(url + "/live?symbol=INFY"))["candles"]
+        with pytest.raises(urllib.error.HTTPError):
+            urllib.request.urlopen(url + "/live?symbol=..%2Fevil")
+    finally:
+        server.shutdown()
+        server.server_close()
+
+
+def test_one_pnl_number_everywhere_and_it_includes_exit_charges(desk, feed):
+    feed(ce1=(99.9, 100.0))
+    submit(desk, buy_option())
+    snap = web.snapshot(desk)
+    p = snap["positions"][0]
+    assert p["open_pnl"] == desk.state()["positions"][0]["open_pnl"] == snap["day_pnl"] == snap["unrealised"]
+    # sell at bid less slippage, minus entry and exit charges
+    gross = (round(99.9 * 0.999, 2) - 100.10) * 260
+    assert p["open_pnl"] < gross - 50
+
+
+def test_stale_quote_is_not_displayed_as_a_full_loss(desk, feed, clock):
+    feed(ce1=(99.9, 100.0))
+    submit(desk, buy_option())
+    clock.now = clock.now.replace(minute=30)
+    snap = web.snapshot(desk)
+    assert -500 < snap["day_pnl"] < 0 and snap["positions"][0]["age_seconds"] == 1800

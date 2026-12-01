@@ -1,6 +1,6 @@
 """Read-only dashboard on 127.0.0.1. It shows the desk; it cannot trade, halt or change anything."""
 import json
-from datetime import datetime
+from datetime import datetime, timedelta
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
 from urllib.parse import parse_qs, urlsplit
@@ -17,6 +17,22 @@ def _age(now: datetime, ts: str) -> int:
     return int((now - datetime.fromisoformat(ts)).total_seconds())
 
 
+def describe(structure: str, underlying: str, horizon: str, legs: list[dict]) -> dict:
+    """Plain words for what kind of trade this is."""
+    first = legs[0]
+    if structure == "EQ":
+        product, side = "Equity intraday", "Long" if first["sign"] > 0 else "Short"
+    elif structure == "FUT":
+        product, side = "Futures", "Long" if first["sign"] > 0 else "Short"
+    elif structure == "OPTION":
+        product, side = "Options", "Long call" if first["kind"] == "CE" else "Long put"
+    else:
+        lower_bought = first["strike"] < legs[1]["strike"]
+        kind = "call" if first["kind"] == "CE" else "put"
+        product, side = "Option spread", f"{'Bull' if lower_bought else 'Bear'} {kind} spread"
+    return {"product": product, "side": side, "horizon": horizon.capitalize(), "name": underlying}
+
+
 def snapshot(desk) -> dict:
     now = desk.now()
     quotes = {r["symbol"]: json.loads(r["data"]) for r in desk.db.execute("SELECT * FROM quotes")}
@@ -27,25 +43,32 @@ def snapshot(desk) -> dict:
                                  "risk", "expiry", "rationale", "invalidation", "opened_at", "entry_costs")}
         if p["structure"] == "EQ":
             row["expiry"] = None
+        row["trade"] = describe(p["structure"], p["underlying"], p["horizon"], legs)
         row["symbols"] = [f"{'+' if x['sign'] > 0 else '-'}{x['symbol'].split(':')[1]}" for x in legs]
         known = [quotes.get(x["symbol"]) for x in legs]
         if all(known):
             for leg, q in zip(legs, known):
-                leg["exit"] = q["bid"] if leg["sign"] > 0 else q["ask"]  # last seen; may be old
-            row["last"] = desk._value(legs, "exit")
-            row["open_pnl"] = round(desk._gross(legs, p["qty"]) - p["entry_costs"], 2)
+                # same exit formula as the engine, on the last price seen even if it is old
+                slip = desk._slip(leg["kind"])
+                leg["exit"] = round(q["bid"] * (1 - slip) if leg["sign"] > 0 else q["ask"] * (1 + slip), 2)
+            for leg, q in zip(legs, known):
+                leg["seen"] = q["bid"] if leg["sign"] > 0 else q["ask"]
+            row["last"] = desk._value(legs, "seen")
+            row["open_pnl"] = desk._net_if_closed(p, legs)
             row["age_seconds"] = max(_age(now, q["ts"]) for q in known)
         else:
             row["last"] = row["open_pnl"] = row["age_seconds"] = None
         positions.append(row)
 
     closed = [dict(r) for r in desk.db.execute(
-        "SELECT p.id, p.structure, p.underlying, p.setup, p.qty, p.entry, p.exit, p.costs, p.net, p.risk, p.exit_reason,"
+        "SELECT p.id, p.structure, p.underlying, p.horizon, p.setup, p.qty, p.entry, p.exit, p.costs, p.net, p.risk, p.exit_reason,"
         " p.opened_at, p.closed_at, p.legs, r.outcome, r.lesson FROM positions p LEFT JOIN reviews r"
         " ON r.position_id=p.id WHERE p.status='closed' ORDER BY p.closed_at, p.id")]
     equity, total = [], 0.0
     for c in closed:
-        c["symbols"] = [x["symbol"].split(":")[1] for x in json.loads(c.pop("legs"))]
+        legs = json.loads(c.pop("legs"))
+        c["symbols"] = [x["symbol"].split(":")[1] for x in legs]
+        c["trade"] = describe(c["structure"], c["underlying"], c["horizon"], legs)
         total = round(total + c["net"], 2)
         equity.append({"ts": c["closed_at"], "net": total})
 
@@ -90,7 +113,12 @@ def snapshot(desk) -> dict:
 
     halt = desk.dir / "HALT"
     report = desk.report()
-    day, week = desk._pnl()
+    # Display figures use the last price seen. The engine's limit checks are stricter: no fresh quote counts as full risk.
+    today = now.date()
+    monday = (today - timedelta(days=today.weekday())).isoformat()
+    unrealised = round(sum(p["open_pnl"] or 0 for p in positions), 2)
+    realised = round(desk._realised(today.isoformat()), 2)
+    day, week = realised + unrealised, desk._realised(monday) + unrealised
     market = {name: {"last": q["last"], "age_seconds": _age(now, q["ts"])}
               for name, q in quotes.items() if name.startswith("NSE:")}
     r, cap = desk.cfg["risk"], desk.cfg["account"]["capital"]
@@ -105,7 +133,7 @@ def snapshot(desk) -> dict:
     return {"limits": limits, "candles": [dict(b) for b in bars], "levels": levels, "nifty_change_pct": change,
             "min_sample": MIN_SAMPLE, "days": [days[k] for k in sorted(days, reverse=True)],
             "time": now.isoformat(timespec="seconds"), "capital": desk.cfg["account"]["capital"],
-            "halted": halt.read_text() if halt.exists() else None, "day_pnl": round(day, 2), "week_pnl": round(week, 2),
+            "halted": halt.read_text() if halt.exists() else None, "day_pnl": round(day, 2), "week_pnl": round(week, 2), "realised": realised, "unrealised": unrealised,
             "market": market, "positions": positions, "closed": closed[::-1], "equity": equity, "report": report,
             "decisions": decisions, "nifty": nifty[::-1],
             "last_cycle_age_seconds": _age(now, rows[0]["ts"]) if rows else None}
@@ -130,7 +158,10 @@ def make_server(open_desk, port: int = 8600, feed: Feed | None = None) -> Thread
                 return self._send(403, b"forbidden host")  # blocks DNS rebinding
             url = urlsplit(self.path)
             if url.path == "/live":
-                return self._send(200, json.dumps(feed.live()).encode(), "application/json")
+                stock = parse_qs(url.query).get("symbol", [None])[0]
+                if stock and stock not in open_desk().cfg["universe"]["equities"]:
+                    return self._send(400, b"unknown symbol")
+                return self._send(200, json.dumps(feed.live(stock)).encode(), "application/json")
             if url.path == "/history":
                 day = parse_qs(url.query).get("day", [None])[0]
                 return self._send(200, json.dumps(feed.history(day)).encode(), "application/json")
