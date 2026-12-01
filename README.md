@@ -1,6 +1,6 @@
 # SV Investments and Trading (package `paperdesk`)
 
-Claude-assisted **paper** trading for NIFTY / BANKNIFTY F&O. Claude decides on its own; a deterministic
+Claude-assisted **paper** trading: NIFTY / BANKNIFTY F&O and Nifty 50 equity intraday (MIS, no leverage). Claude decides on its own; a deterministic
 engine enforces limits and simulates fills. No real orders can be placed from this project.
 
 ## Run it (market hours, weekdays)

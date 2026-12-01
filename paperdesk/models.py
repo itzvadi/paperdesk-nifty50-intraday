@@ -46,6 +46,15 @@ class OpenSpread(_Open):
     take_profit_pct: float = Field(60, gt=0, le=100)  # of the spread's maximum profit
 
 
+class OpenEquity(_Open):
+    structure: Literal["EQ"]       # cash equity, intraday (MIS) only
+    symbol: Text
+    side: Literal["BUY", "SELL"]
+    stop: Price
+    target: Price
+    horizon: Literal["intraday"] = "intraday"
+
+
 class Close(_Strict):
     action: Literal["close"]
     position_id: int
@@ -62,4 +71,4 @@ class Batch(_Strict):
     cycle_id: Text
     market_view: Text
     levels: list[Level] = []
-    decisions: list[OpenFuture | OpenOption | OpenSpread | Close]
+    decisions: list[OpenFuture | OpenOption | OpenSpread | OpenEquity | Close]

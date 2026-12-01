@@ -33,7 +33,7 @@ def append_journal(lessons: list[dict], position_id: int) -> None:
 def main(argv=None) -> int:
     ap = argparse.ArgumentParser(prog="paperdesk")
     sub = ap.add_subparsers(dest="cmd", required=True)
-    for name in ("state", "mark", "report", "resume", "ingest"):
+    for name in ("screen", "state", "mark", "report", "resume", "ingest"):
         sub.add_parser(name)
     sub.add_parser("web").add_argument("--port", type=int, default=8600)
     sub.add_parser("submit").add_argument("file", help="decision JSON file, or - for stdin")
@@ -49,6 +49,13 @@ def main(argv=None) -> int:
 
     desk = open_desk()
     try:
+        if a.cmd == "screen":
+            s = desk.screen()
+            print(f"{s['time']}  {len(s['rows'])} liquid names\nsymbol       last    chg%  vsVWAP%  range  low      high     value_cr")
+            for r in s["rows"]:
+                print(f"{r['symbol']:<11}{r['last']:>8}{r['change_pct']:>7}{r['vs_vwap_pct']:>8}{r['range_pos'] or 0:>7}"
+                      f"  {r['day_low']:<8} {r['day_high']:<8} {r['value_cr']}")
+            return 0
         if a.cmd == "state":
             out = desk.state()
         elif a.cmd == "mark":

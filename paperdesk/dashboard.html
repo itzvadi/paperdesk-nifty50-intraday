@@ -351,7 +351,7 @@ function positions() {
     const at = value == null ? null : Math.max(0, Math.min(100, (value - p.stop) / (p.target - p.stop) * 100));
     return el("button", {class: "position", onclick: () => drawer(`Position #${p.id}`, [["Contracts", p.symbols.join("  ")], ["Quantity", String(p.qty)],
         ["Entry", num(p.entry)], ["Last seen", num(p.last)], [single ? "Stop" : "Stop (P&L per unit)", num(p.stop)], [single ? "Target" : "Target (P&L per unit)", num(p.target)],
-        ["Planned risk", rs(p.risk)], ["Expiry", p.expiry], ["Horizon", p.horizon], ["Setup", p.setup], ["Rationale", p.rationale], ["Invalid if", p.invalidation], ["Opened", when(p.opened_at)]])},
+        ["Planned risk", rs(p.risk)], ["Expiry", p.expiry], ["Horizon", p.horizon], ["Type", p.structure === "EQ" ? "Equity intraday" : "F&O " + p.structure], ["Setup", p.setup], ["Rationale", p.rationale], ["Invalid if", p.invalidation], ["Opened", when(p.opened_at)]])},
       el("div", {class: "row"}, el("b", {text: `#${p.id} ${p.symbols.join("  ")}`}), el("b", {class: tone(p.open_pnl), text: rs(p.open_pnl)})),
       el("div", {class: "k", text: `${p.qty} qty · entry ${num(p.entry)} · last ${num(p.last)} · price seen ${ago(p.age_seconds)}`}),
       el("div", {class: "track"}, at == null ? null : el("i", {style: `left:${at}%`})),
@@ -447,7 +447,7 @@ const ARCH = {
     note: "What runs today. Real money cannot move: there is no order code and the Kite order tools are blocked.",
     zones: [[8, 8, 1084, 112, "Data in"], [8, 138, 1084, 232, "One cycle, about every 10 minutes, inside a Claude Code session"], [8, 388, 1084, 104, "Out"]],
     nodes: [
-      ["kite", 30, 40, "Kite connector", "quotes, chains, candles", "Free hosted Kite connector, read only here."],
+      ["kite", 30, 40, "Kite connector", "quotes, chains, candles", "Free hosted Kite connector, read only here. NIFTY and BANKNIFTY F&O, plus all Nifty 50 stocks for equity intraday."],
       ["hook", 250, 40, "Capture hook", "stores every reply", "Writes replies straight to the ledger so no price is retyped by a model."],
       ["yahoo", 890, 40, "Yahoo feed", "chart only, 10 s", "Unofficial. Drawn on the dashboard chart and never stored, so it cannot affect a fill or decision."],
       ["db", 470, 40, "SQLite ledger", "quotes, trades, lessons", "One local file holding quotes, positions, decisions and lessons."],

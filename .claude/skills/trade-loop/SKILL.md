@@ -1,6 +1,6 @@
 ---
 name: trade-loop
-description: One F&O paper-trading cycle - refresh quotes, apply exits, review closed trades, decide, submit. Use for /trade-loop, "start paper trading", or each /loop tick.
+description: One paper-trading cycle (F&O and Nifty 50 equity intraday) - refresh quotes, apply exits, review closed trades, decide, submit. Use for /trade-loop, "start paper trading", or each /loop tick.
 ---
 
 # One paper-trading cycle
@@ -23,6 +23,9 @@ Run every command as `.venv/bin/paperdesk ...` from the project root.
    - Every cycle: `mode=historical`, `instrument_token` 256265, `interval` 5minute, today from 09:15 (it draws the
      dashboard chart). Once a day also `interval` day for the last 10 days (previous close).
    - If a call needs login, use `session` and give the user the login link. Do not trade without data.
+   - **Equity intraday:** one `mode=quote` call with `NSE:<symbol>` for every name in `config.toml`
+     `[universe] equities`, then `.venv/bin/paperdesk screen`. For the 2 or 3 best candidates only, check
+     `mode=historical` 15minute, then re-quote them just before submitting.
 4. **Exits.** `.venv/bin/paperdesk mark`.
 5. **Review every unreviewed closed trade** before any new entry:
    `.venv/bin/paperdesk review ID --outcome "<what happened vs plan>" --lesson "<one testable change or repeat>"`
@@ -42,11 +45,16 @@ Run every command as `.venv/bin/paperdesk ...` from the project root.
    "rationale": "...", "invalidation": "..."},
   {"action": "open", "structure": "FUT", "symbol": "NFO:...", "side": "SELL", "stop": 26100, "target": 25850,
    "setup": "...", "rationale": "...", "invalidation": "..."},
+  {"action": "open", "structure": "EQ", "symbol": "NSE:INFY", "side": "SELL", "stop": 1180, "target": 1140,
+   "setup": "vwap-rejection", "rationale": "...", "invalidation": "..."},
   {"action": "close", "position_id": 2, "reason": "invalidation hit: ..."}
  ]}
 ```
 
    - `levels`: the NIFTY prices you are waiting for now (max 4, short labels). Restate them every cycle.
+   - Equity setups, long or short: trend with price on the same side of VWAP, opening-range break and retest, or a
+     rejection at VWAP. Prefer names moving with or clearly against the index. Skip names already near target
+     distance from their day extreme. Square-off is automatic at 15:15; never plan to hold overnight.
    - The engine picks the quantity. Option stop/target are premiums. Spread percentages are of max loss / max profit.
    - Reuse the same short `setup` tags so results can be compared.
    - Name an `invalidation` you can check next cycle, and close when it happens.

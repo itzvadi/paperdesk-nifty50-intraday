@@ -1,7 +1,8 @@
-"""Zerodha NSE F&O charges, from https://zerodha.com/charges as read on 2026-12-01."""
+"""Zerodha NSE equity-intraday and F&O charges, from https://zerodha.com/charges as read on 2026-12-01."""
 
 VERIFIED_ON = "2026-12-01"
 RATES = {  # stt: sell side; stamp: buy side; txn: NSE exchange charge; options rates apply to premium
+    "EQ": {"stt": 0.00025, "txn": 0.0000307, "stamp": 0.00003},   # intraday (MIS)
     "FUT": {"stt": 0.0005, "txn": 0.0000183, "stamp": 0.00002},
     "OPT": {"stt": 0.0015, "txn": 0.0003553, "stamp": 0.00003},
 }

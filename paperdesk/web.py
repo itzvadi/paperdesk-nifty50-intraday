@@ -25,6 +25,8 @@ def snapshot(desk) -> dict:
         legs = json.loads(p["legs"])
         row = {k: p[k] for k in ("id", "structure", "underlying", "setup", "horizon", "qty", "entry", "stop", "target",
                                  "risk", "expiry", "rationale", "invalidation", "opened_at", "entry_costs")}
+        if p["structure"] == "EQ":
+            row["expiry"] = None
         row["symbols"] = [f"{'+' if x['sign'] > 0 else '-'}{x['symbol'].split(':')[1]}" for x in legs]
         known = [quotes.get(x["symbol"]) for x in legs]
         if all(known):

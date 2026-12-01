@@ -62,7 +62,9 @@ def _quote(v: dict) -> dict | None:
         return None  # ltp/ohlc replies carry no timestamp, so freshness cannot be proven
     depth = v.get("depth") or {}
     top = lambda side: float((depth.get(side) or [{}])[0].get("price") or 0)  # noqa: E731
-    return {"ts": v["timestamp"], "traded": v.get("last_trade_time"), "last": float(v["last_price"]),
+    return {"volume": v.get("volume") or 0, "vwap": v.get("average_price") or 0,
+            "prev_close": (v.get("ohlc") or {}).get("close") or 0, "high": (v.get("ohlc") or {}).get("high") or 0,
+            "low": (v.get("ohlc") or {}).get("low") or 0, "ts": v["timestamp"], "traded": v.get("last_trade_time"), "last": float(v["last_price"]),
             "bid": top("buy"), "ask": top("sell")}
 
 

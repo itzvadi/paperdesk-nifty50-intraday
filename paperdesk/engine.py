@@ -86,12 +86,16 @@ class Desk:
 
     # ------------------------------------------------------------ fills
 
+    def _slip(self, kind) -> float:
+        key = {"FUT": "slippage_pct_futures", "EQ": "slippage_pct_equity"}.get(kind, "slippage_pct_options")
+        return self.cfg["fills"][key] / 100
+
     def _fill(self, symbol, side, kind) -> float:
         q = self._quote(symbol)
         px = q["ask"] if side == "BUY" else q["bid"]
         if px <= 0:
             raise Reject(f"illiquid: no {'offer' if side == 'BUY' else 'bid'} for {symbol}")
-        slip = self.cfg["fills"]["slippage_pct_futures" if kind == "FUT" else "slippage_pct_options"] / 100
+        slip = self._slip(kind)
         return round(px * (1 + slip if side == "BUY" else 1 - slip), 2)
 
     def _check_liquid(self, symbol):
@@ -104,7 +108,7 @@ class Desk:
 
     @staticmethod
     def _segment(kind):
-        return "FUT" if kind == "FUT" else "OPT"
+        return kind if kind in ("FUT", "EQ") else "OPT"
 
     def _costs(self, legs, qty, key) -> float:
         total = 0.0
@@ -203,7 +207,9 @@ class Desk:
         return min(lots) * lot
 
     def _open(self, d) -> dict:
-        if d.structure == "SPREAD":
+        if d.structure == "EQ":
+            plan = self._plan_equity(d)
+        elif d.structure == "SPREAD":
             plan = self._plan_spread(d)
         else:
             plan = self._plan_single(d)
@@ -220,6 +226,56 @@ class Desk:
                  self.now().isoformat()))
         return {"status": "filled", "position_id": cur.lastrowid, "qty": qty, "entry": self._value(legs, "entry"),
                 "risk": round(plan["risk"], 2), "reasons": []}
+
+    def _traded_value_cr(self, q) -> float:
+        return q.get("volume", 0) * q.get("vwap", 0) / 1e7
+
+    def _plan_equity(self, d) -> dict:
+        ex, _, name = d.symbol.partition(":")
+        if ex != "NSE" or name not in self.cfg["universe"]["equities"]:
+            raise Reject(f"{d.symbol} is not in the allowed equity list")
+        self._gate([d.symbol])
+        rules, q = self.cfg["equity"], self._quote(d.symbol)
+        value = self._traded_value_cr(q)
+        if value < rules["min_traded_value_cr"]:
+            raise Reject(f"traded value {value:.0f} cr today is below {rules['min_traded_value_cr']} cr")
+        if q["bid"] <= 0 or q["ask"] <= 0 or (q["ask"] - q["bid"]) / q["ask"] * 100 > rules["max_spread_pct"]:
+            raise Reject(f"illiquid: {d.symbol} book is one-sided or too wide")
+        sign = 1 if d.side == "BUY" else -1
+        exit_side = "SELL" if sign > 0 else "BUY"
+        entry, now_exit = self._fill(d.symbol, d.side, "EQ"), self._fill(d.symbol, exit_side, "EQ")
+        if sign * (now_exit - d.stop) <= 0:
+            raise Reject(f"stop {d.stop} is on the wrong side of the current price {now_exit}")
+        loss = sign * (entry - d.stop * (1 - sign * self._slip("EQ")))
+        reward = sign * (d.target - entry)
+        cap = self.cfg["account"]["capital"]
+        max_qty = max(1, math.floor(cap * rules["max_notional_pct"] / 100 / entry))
+        cost_unit = (leg_cost("EQ", d.side, max_qty, entry) + leg_cost("EQ", exit_side, max_qty, d.stop)) / max_qty
+        if cost_unit > rules["max_cost_r"] * loss:
+            raise Reject(f"charges {cost_unit:.2f} a share are too large against a stop of {loss:.2f}")
+        if reward - cost_unit < self.cfg["risk"]["min_reward_risk"] * (loss + cost_unit):
+            raise Reject(f"reward:risk after charges is below {self.cfg['risk']['min_reward_risk']}")
+        qty = min(self._size(loss + cost_unit, 1, entry), max_qty)
+        return {"legs": [{"symbol": d.symbol, "sign": sign, "kind": "EQ", "strike": 0, "entry": entry}], "qty": qty,
+                "stop": d.stop, "target": d.target, "risk": qty * (loss + cost_unit), "capital_used": qty * entry,
+                "expiry": "9999-12-31", "underlying": name}
+
+    def screen(self) -> dict:
+        """Fresh, liquid names from the last bulk quote, strongest first. Numbers only, no advice."""
+        rows = []
+        for r in self.db.execute("SELECT * FROM quotes WHERE symbol LIKE 'NSE:%'"):
+            name, q = r["symbol"][4:], json.loads(r["data"])
+            if name not in self.cfg["universe"]["equities"] or stale(q, self.now(), self.cfg["market"]["max_quote_age_seconds"]):
+                continue
+            value = self._traded_value_cr(q)
+            if value < self.cfg["equity"]["min_traded_value_cr"] or not q["prev_close"] or not q["vwap"]:
+                continue
+            span = q["high"] - q["low"]
+            rows.append({"symbol": name, "last": q["last"], "change_pct": round((q["last"] / q["prev_close"] - 1) * 100, 2),
+                         "vs_vwap_pct": round((q["last"] / q["vwap"] - 1) * 100, 2),
+                         "range_pos": round((q["last"] - q["low"]) / span, 2) if span else None,
+                         "day_low": q["low"], "day_high": q["high"], "value_cr": round(value)})
+        return {"time": self.now().isoformat(timespec="seconds"), "rows": sorted(rows, key=lambda x: -x["change_pct"])}
 
     def _plan_single(self, d) -> dict:
         inst = self._instrument(d.symbol)
@@ -410,6 +466,8 @@ class Desk:
             row = {k: p[k] for k in ("id", "structure", "underlying", "setup", "horizon", "qty", "entry", "stop",
                                      "target", "risk", "expiry", "rationale", "invalidation", "opened_at")}
             row["symbols"] = [x["symbol"] for x in json.loads(p["legs"])]
+            if p["structure"] == "EQ":
+                row["expiry"] = None
             try:
                 legs = self._exit_legs(p)
                 row["now"] = self._value(legs, "exit")

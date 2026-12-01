@@ -14,4 +14,4 @@ def test_charges_match_hand_calculation_from_zerodha_rates(segment, side, qty, p
 
 def test_unknown_segment_is_refused():
     with pytest.raises(ValueError):
-        leg_cost("EQ", "BUY", 1, 1)
+        leg_cost("CNC", "BUY", 1, 1)
