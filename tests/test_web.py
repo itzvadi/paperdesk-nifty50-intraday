@@ -56,3 +56,34 @@ def test_snapshot_reports_how_much_of_each_limit_is_used(desk, feed):
     assert lim["Open positions"] == {"name": "Open positions", "used": 1, "limit": 4, "unit": ""}
     assert lim["Entries today"]["used"] == 1
     assert lim["Daily loss"]["limit"] == 30_000 and lim["Daily loss"]["used"] > 0
+
+
+def test_candles_from_a_historical_reply_reach_the_snapshot(desk):
+    reply = {"data": [{"date": "2026-12-01T09:20:00+05:30", "open": 2, "high": 3, "low": 1, "close": 2.5},
+                      {"date": "2026-12-01T09:15:00+05:30", "open": 1, "high": 2, "low": 1, "close": 2}]}
+    request = {"mode": "historical", "instrument_token": 256265, "interval": "5minute"}
+    assert desk.ingest(reply, request)["candles"] == 2
+    desk.ingest(reply, request)  # re-fetch must not duplicate
+    desk.ingest(reply, {**request, "interval": "day"})
+    assert [c["close"] for c in web.snapshot(desk)["candles"]] == [2, 2.5]
+
+
+def test_levels_claude_is_waiting_for_come_from_the_latest_decision(desk, clock):
+    desk.submit({"cycle_id": "a", "market_view": "v", "levels": [{"price": 1, "label": "old"}], "decisions": []})
+    clock.now = clock.now.replace(minute=10)
+    desk.submit({"cycle_id": "b", "market_view": "v", "decisions": [],
+                 "levels": [{"price": 25850, "label": "break: bear put spread"}]})
+    assert web.snapshot(desk)["levels"] == [{"price": 25850, "label": "break: bear put spread"}]
+
+
+def test_hook_passes_the_request_so_candles_are_stored(tmp_path):
+    import os
+    import subprocess
+    import sys
+
+    from tests.conftest import ROOT
+    event = {"tool_input": {"mode": "historical", "instrument_token": 256265, "interval": "5minute"},
+             "tool_response": {"data": [{"date": "2026-12-01T09:15:00+05:30", "open": 1, "high": 2, "low": 1, "close": 2}]}}
+    p = subprocess.run([sys.executable, str(ROOT / ".claude/hooks/capture_market.py")], input=json.dumps(event), check=False,
+                       text=True, capture_output=True, env={**os.environ, "PAPERDESK_DATA": str(tmp_path)})
+    assert "1 candles" in p.stdout, p.stdout + p.stderr

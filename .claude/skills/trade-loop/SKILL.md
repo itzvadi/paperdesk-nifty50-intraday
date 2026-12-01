@@ -20,7 +20,8 @@ Run every command as `.venv/bin/paperdesk ...` from the project root.
    - `mode=option_chain` (underlying NIFTY or BANKNIFTY, an expiry at least 1 day away, a small page of strikes
      near spot using `from`/`limit`) to learn contracts, then `mode=quote` for the few you are considering.
    - Futures: `mode=search`, `filter_on=underlying`, `query=NFO:NIFTY`, `verbosity=full` (or get_by_id).
-   - Context when useful: `mode=historical` (5minute / 15minute / day) on the index token.
+   - Every cycle: `mode=historical`, `instrument_token` 256265, `interval` 5minute, today from 09:15 (it draws the
+     dashboard chart). Once a day also `interval` day for the last 10 days (previous close).
    - If a call needs login, use `session` and give the user the login link. Do not trade without data.
 4. **Exits.** `.venv/bin/paperdesk mark`.
 5. **Review every unreviewed closed trade** before any new entry:
@@ -32,6 +33,7 @@ Run every command as `.venv/bin/paperdesk ...` from the project root.
 
 ```json
 {"cycle_id": "20261202-1005", "market_view": "trend, levels, VIX, what you expect and why",
+ "levels": [{"price": 25850, "label": "15m close below: bear put spread"}],
  "decisions": [
   {"action": "open", "structure": "SPREAD", "buy": "NFO:...", "sell": "NFO:...",
    "stop_loss_pct": 50, "take_profit_pct": 60, "horizon": "intraday",
@@ -44,6 +46,7 @@ Run every command as `.venv/bin/paperdesk ...` from the project root.
  ]}
 ```
 
+   - `levels`: the NIFTY prices you are waiting for now (max 4, short labels). Restate them every cycle.
    - The engine picks the quantity. Option stop/target are premiums. Spread percentages are of max loss / max profit.
    - Reuse the same short `setup` tags so results can be compared.
    - Name an `invalidation` you can check next cycle, and close when it happens.

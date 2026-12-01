@@ -4,7 +4,10 @@ from datetime import datetime
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
 
+from .engine import MIN_SAMPLE
+
 PAGE = Path(__file__).with_name("dashboard.html")
+NIFTY_TOKEN = 256265
 LOCAL_HOSTS = ("127.0.0.1", "localhost")
 
 
@@ -52,6 +55,16 @@ def snapshot(desk) -> dict:
         if spot:
             nifty.append({"ts": r["ts"], "price": spot["last"]})
 
+    bars = desk.db.execute(
+        "SELECT ts, open, high, low, close FROM candles WHERE token=? AND interval='5minute' AND substr(ts,1,10)="
+        "(SELECT MAX(substr(ts,1,10)) FROM candles WHERE token=? AND interval='5minute') ORDER BY ts",
+        (NIFTY_TOKEN, NIFTY_TOKEN)).fetchall()
+    levels = json.loads(rows[0]["payload"]).get("levels", []) if rows else []
+    spot = quotes.get("NSE:NIFTY 50")
+    prev = desk.db.execute("SELECT close FROM candles WHERE token=? AND interval='day' AND substr(ts,1,10)<? "
+                           "ORDER BY ts DESC LIMIT 1", (NIFTY_TOKEN, now.date().isoformat())).fetchone()
+    change = round((spot["last"] / prev["close"] - 1) * 100, 2) if spot and prev else None
+
     halt = desk.dir / "HALT"
     report = desk.report()
     day, week = desk._pnl()
@@ -66,7 +79,8 @@ def snapshot(desk) -> dict:
         ("Weekly loss", round(max(0, -week)), pct("weekly_loss_limit_pct"), "rs"),
         ("Open positions", len(positions), r["max_positions"], ""),
         ("Entries today", entries, r["max_entries_per_day"], ""))]
-    return {"limits": limits, "time": now.isoformat(timespec="seconds"), "capital": desk.cfg["account"]["capital"],
+    return {"limits": limits, "candles": [dict(b) for b in bars], "levels": levels, "nifty_change_pct": change,
+            "min_sample": MIN_SAMPLE, "time": now.isoformat(timespec="seconds"), "capital": desk.cfg["account"]["capital"],
             "halted": halt.read_text() if halt.exists() else None, "day_pnl": round(day, 2), "week_pnl": round(week, 2),
             "market": market, "positions": positions, "closed": closed[::-1], "equity": equity, "report": report,
             "decisions": decisions, "nifty": nifty[::-1],

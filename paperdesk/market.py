@@ -30,6 +30,33 @@ def parse(payload) -> tuple[dict, list]:
     return {k: q for k, q in quotes.items() if q}, instruments
 
 
+def candles(payload, request: dict | None) -> list[tuple]:
+    """Rows (token, interval, ts, o, h, l, c). A candle reply names no instrument, so the request is needed."""
+    if not request or request.get("mode") != "historical":
+        return []
+    rows = []
+
+    def walk(o):
+        if isinstance(o, str) and o.lstrip()[:1] in ("{", "["):
+            try:
+                walk(json.loads(o))
+            except json.JSONDecodeError:
+                pass
+        elif isinstance(o, list):
+            for x in o:
+                walk(x)
+        elif isinstance(o, dict):
+            if {"date", "open", "high", "low", "close"} <= o.keys():
+                rows.append((int(request["instrument_token"]), request["interval"], o["date"],
+                             o["open"], o["high"], o["low"], o["close"]))
+            else:
+                for v in o.values():
+                    walk(v)
+
+    walk(payload)
+    return rows
+
+
 def _quote(v: dict) -> dict | None:
     if not v.get("timestamp"):
         return None  # ltp/ohlc replies carry no timestamp, so freshness cannot be proven

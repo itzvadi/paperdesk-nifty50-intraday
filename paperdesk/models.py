@@ -52,7 +52,14 @@ class Close(_Strict):
     reason: Text
 
 
+class Level(_Strict):
+    """A price Claude is waiting for on NIFTY; shown on the chart. It never triggers anything by itself."""
+    price: Price
+    label: Text
+
+
 class Batch(_Strict):
     cycle_id: Text
     market_view: Text
+    levels: list[Level] = []
     decisions: list[OpenFuture | OpenOption | OpenSpread | Close]

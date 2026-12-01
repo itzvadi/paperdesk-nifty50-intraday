@@ -5,16 +5,12 @@ import sys
 from pathlib import Path
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[2]))
-from paperdesk.engine import parse  # noqa: E402
+from paperdesk.cli import open_desk  # noqa: E402
 
 try:
     event = json.load(sys.stdin)
-    response = event.get("tool_response")
-    quotes, instruments = parse(response)
-    if quotes or instruments:
-        from paperdesk.cli import open_desk
-        open_desk().ingest(response)
-    msg = f"paperdesk captured {len(quotes)} quotes and {len(instruments)} instruments"
+    done = open_desk().ingest(event.get("tool_response"), event.get("tool_input"))
+    msg = f"paperdesk captured {done['quotes']} quotes, {done['instruments']} instruments, {done['candles']} candles"
 except Exception as e:  # noqa: BLE001 - the desk then has no fresh data and refuses to trade
     msg = f"paperdesk capture FAILED ({type(e).__name__}: {e}); do not trade"
 print(json.dumps({"hookSpecificOutput": {"hookEventName": "PostToolUse", "additionalContext": msg}}))

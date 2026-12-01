@@ -6,7 +6,7 @@ from datetime import date, datetime, time, timedelta, timezone
 from pathlib import Path
 
 from .costs import STT_EXERCISE, leg_cost
-from .market import parse, stale
+from .market import candles, parse, stale
 from .models import Batch, Close
 
 IST = timezone(timedelta(hours=5, minutes=30))
@@ -17,6 +17,8 @@ SCHEMA = """
 CREATE TABLE IF NOT EXISTS instruments(symbol TEXT PRIMARY KEY, underlying TEXT, kind TEXT, strike REAL,
   expiry TEXT, lot INTEGER);
 CREATE TABLE IF NOT EXISTS quotes(symbol TEXT PRIMARY KEY, data TEXT);
+CREATE TABLE IF NOT EXISTS candles(token INTEGER, interval TEXT, ts TEXT, open REAL, high REAL, low REAL, close REAL,
+  PRIMARY KEY(token, interval, ts));
 CREATE TABLE IF NOT EXISTS decisions(cycle_id TEXT PRIMARY KEY, ts TEXT, payload TEXT, quotes TEXT, results TEXT);
 CREATE TABLE IF NOT EXISTS positions(id INTEGER PRIMARY KEY, status TEXT, structure TEXT, underlying TEXT,
   setup TEXT, horizon TEXT, qty INTEGER, legs TEXT, entry REAL, stop REAL, target REAL, risk REAL,
@@ -48,8 +50,9 @@ class Desk:
 
     # ------------------------------------------------------------ data
 
-    def ingest(self, payload) -> dict:
+    def ingest(self, payload, request: dict | None = None) -> dict:
         quotes, instruments = parse(payload)
+        bars = candles(payload, request)
         with self.db:
             for k, q in quotes.items():
                 self.db.execute("INSERT OR REPLACE INTO quotes VALUES(?,?)", (k, json.dumps(q)))
@@ -57,7 +60,8 @@ class Desk:
                 self.db.execute("INSERT OR REPLACE INTO instruments VALUES(?,?,?,?,?,?)",
                                 (f"{i['exchange']}:{i['tradingsymbol']}", i.get("name"), i.get("instrument_type"),
                                  i.get("strike") or 0, i["expiry_date"], i["lot_size"]))
-        return {"quotes": len(quotes), "instruments": len(instruments)}
+            self.db.executemany("INSERT OR REPLACE INTO candles VALUES(?,?,?,?,?,?,?)", bars)
+        return {"quotes": len(quotes), "instruments": len(instruments), "candles": len(bars)}
 
     def _instrument(self, symbol):
         i = self.db.execute("SELECT * FROM instruments WHERE symbol=?", (symbol,)).fetchone()

@@ -5,89 +5,110 @@
 <meta name="viewport" content="width=device-width,initial-scale=1">
 <title>paperdesk - F&amp;O paper trading</title>
 <style>
-/* Layout: fixed sidebar, sticky top bar, one view at a time; drawer for detail. */
-:root{--bg:#f4f6fa;--panel:#fff;--side:#101728;--side-ink:#aab4c8;--ink:#131a2b;--mute:#5f6b80;--line:#e3e7ef;
---accent:#2a78d6;--soft:#eaf2fd;--up:#0b7a3b;--down:#c22b2b;--warn:#8f5b00;--shadow:0 1px 2px rgba(16,23,40,.06),0 4px 16px rgba(16,23,40,.05)}
-:root[data-theme=dark]{--bg:#0c1019;--panel:#151b27;--side:#0a0e16;--side-ink:#8f9bb0;--ink:#e9edf5;--mute:#93a0b5;--line:#252d3d;
---accent:#3987e5;--soft:#17263d;--up:#45c77a;--down:#ff6d6d;--warn:#e6b34d;--shadow:none;color-scheme:dark}
+/* Design plan
+   Subject: an intraday options desk watched by its owner. Job: is it alive, what is it waiting for, is it making money.
+   Colour: paper #F2F4F7, ink #122033, cobalt #1F4FD8 (navigation), jade #0A7D63 / oxblood #B3343F (up/down),
+           saffron #C77700 used ONLY for the levels Claude is waiting for.
+   Type: DIN Alternate for prices (instrument lettering), Avenir Next for words. Both ship with macOS and iOS.
+   Layout: left aligned. Quote line, then the tape (candles + levels) with the waiting list beside it, then flat
+           sections separated by rules and space. The tape is the one memorable thing; everything else stays quiet. */
+:root{--paper:#f2f4f7;--sheet:#fff;--ink:#122033;--mute:#5a6779;--rule:#d9dee7;--cobalt:#1f4fd8;--wash:#e9eefc;
+--up:#0a7d63;--down:#b3343f;--level:#c77700;--level-ink:#8a5200;
+--words:"Avenir Next",Avenir,-apple-system,BlinkMacSystemFont,sans-serif;--figures:"DIN Alternate","Avenir Next",-apple-system,sans-serif}
+:root[data-theme=dark]{--paper:#111827;--sheet:#182132;--ink:#e6ebf4;--mute:#9aa7bb;--rule:#2b3750;--cobalt:#7ea0ff;--wash:#22304f;
+--up:#3fc6a2;--down:#ff7d86;--level:#f0a32f;--level-ink:#ffc15e;color-scheme:dark}
 *{box-sizing:border-box}
-body{margin:0;background:var(--bg);color:var(--ink);font:14px/1.5 -apple-system,BlinkMacSystemFont,"Segoe UI",sans-serif;font-variant-numeric:tabular-nums}
-button,input,select{font:inherit;color:inherit}
-button{cursor:pointer}
-:focus-visible{outline:2px solid var(--accent);outline-offset:2px}
-.app{display:grid;grid-template-columns:224px minmax(0,1fr);min-height:100vh}
-aside{background:var(--side);color:var(--side-ink);padding:18px 12px;position:sticky;top:0;height:100vh;display:flex;flex-direction:column;gap:4px}
-.brand{color:#fff;font-weight:700;font-size:17px;padding:0 10px 2px}.brand-sub{font-size:12px;padding:0 10px 16px}
-aside button{display:flex;justify-content:space-between;align-items:center;background:none;border:0;color:inherit;text-align:left;padding:9px 10px;border-radius:8px}
-aside button:hover{background:rgba(255,255,255,.07);color:#fff}
-aside button[aria-current=page]{background:var(--accent);color:#fff}
-.count{font-size:11px;background:rgba(255,255,255,.14);border-radius:99px;padding:0 7px}
-.side-foot{margin-top:auto;font-size:12px;padding:0 10px}.side-foot a{color:#fff}
-main{padding:0 24px 40px;min-width:0}
-.top{position:sticky;top:0;background:var(--bg);display:flex;flex-wrap:wrap;gap:10px;align-items:center;justify-content:space-between;padding:14px 0;z-index:3}
-h1{font-size:20px;margin:0}h2{font-size:14px;margin:0 0 10px}
-.controls{display:flex;gap:8px;align-items:center;flex-wrap:wrap}
-.btn{background:var(--panel);border:1px solid var(--line);border-radius:8px;padding:5px 12px}
-.btn:hover{border-color:var(--accent)}.btn[aria-pressed=true]{background:var(--accent);border-color:var(--accent);color:#fff}
-.pill{border-radius:99px;padding:3px 11px;font-size:12px;border:1px solid currentColor}
-.up{color:var(--up)}.down{color:var(--down)}.warn{color:var(--warn)}.mute{color:var(--mute)}
-.grid{display:grid;gap:14px;margin-bottom:14px}
-.kpis{grid-template-columns:repeat(auto-fit,minmax(170px,1fr))}
-.two{grid-template-columns:minmax(0,2fr) minmax(0,1fr)}
-.panel{background:var(--panel);border:1px solid var(--line);border-radius:12px;padding:16px;box-shadow:var(--shadow);min-width:0}
-.kpi{text-align:left}button.kpi:hover{border-color:var(--accent)}
-.k{color:var(--mute);font-size:12px}.v{font-size:24px;font-weight:650;line-height:1.3}
-.meter{height:7px;background:var(--soft);border-radius:99px;overflow:hidden;margin:4px 0 12px}
-.meter i{display:block;height:100%;background:var(--accent);border-radius:99px}
-.meter i.hot{background:var(--down)}
-.row{display:flex;justify-content:space-between;gap:10px}
-.chart{position:relative}.chart svg{display:block;width:100%;height:200px;overflow:visible}
-.tip{position:absolute;pointer-events:none;background:var(--ink);color:var(--bg);border-radius:6px;padding:4px 8px;font-size:12px;white-space:nowrap;transform:translate(-50%,-130%)}
+body{margin:0;background:var(--paper);color:var(--ink);font:14px/1.5 var(--words);font-variant-numeric:tabular-nums}
+button,input,select{font:inherit;color:inherit}button{cursor:pointer;background:none;border:0;padding:0;text-align:left}
+:focus-visible{outline:2px solid var(--cobalt);outline-offset:2px}
+.wrap{max-width:1280px;margin:0 auto;padding:0 max(18px,env(safe-area-inset-left)) 48px}
+header{position:sticky;top:0;z-index:4;background:var(--paper);border-bottom:1px solid var(--rule)}
+.bar{display:flex;flex-wrap:wrap;gap:6px 26px;align-items:center;padding-block:10px}
+.brand{font-weight:700;font-size:17px}
+nav{display:flex;gap:2px;overflow-x:auto;flex:1 1 380px}
+nav button{padding:6px 12px;border-radius:6px;color:var(--mute);white-space:nowrap}
+nav button:hover{color:var(--ink);background:var(--wash)}
+nav button[aria-current=page]{color:var(--ink);font-weight:600;box-shadow:inset 0 -2px 0 var(--cobalt);border-radius:0}
+.controls{display:flex;gap:14px;align-items:center;font-size:13px}
+.controls button{color:var(--mute)}.controls button:hover{color:var(--ink)}
+#status::before{content:"";display:inline-block;width:8px;height:8px;border-radius:50%;background:currentColor;margin-right:7px}
+h1{position:absolute;width:1px;height:1px;overflow:hidden;clip-path:inset(50%)}
+h2{font-size:15px;font-weight:600;margin:0 0 10px}
+.up{color:var(--up)}.down{color:var(--down)}.warn{color:var(--level-ink)}.mute{color:var(--mute)}.small{font-size:12px}
+.fig{font-family:var(--figures);letter-spacing:.005em}
+.quotes{display:flex;flex-wrap:wrap;gap:10px 44px;align-items:flex-end;padding-block:20px 12px}
+.quotes .lead .fig{font-size:52px;line-height:1}
+.quotes .fig{font-size:24px;line-height:1.15;display:block}
+.quotes .day{margin-left:auto;text-align:right}
+.tape{display:grid;grid-template-columns:minmax(0,1fr) 270px;background:var(--sheet);border:1px solid var(--rule);border-radius:10px;overflow:hidden}
+.plot{position:relative;height:380px;margin:14px 78px 30px 12px;touch-action:pan-y}
+.plot svg{position:absolute;inset:0;width:100%;height:100%;overflow:visible}
+.axis{position:absolute;left:calc(100% + 8px);transform:translateY(-50%);font:12px var(--figures);color:var(--mute);white-space:nowrap}
+.axis.level{color:var(--level-ink);font-weight:700}
+.axis.now{background:var(--ink);color:var(--sheet);border-radius:3px;padding:0 5px}
+.time{position:absolute;top:calc(100% + 6px);transform:translateX(-50%);font:12px var(--figures);color:var(--mute)}
+.tip{position:absolute;top:0;pointer-events:none;background:var(--ink);color:var(--sheet);border-radius:6px;padding:6px 9px;font-size:12px;white-space:pre;z-index:2}
+.wait{border-left:1px solid var(--rule);padding:16px}
+.wait button,.waitrow{display:block;width:100%;padding:11px 0;border-top:1px solid var(--rule)}
+.wait .fig{font-size:22px;color:var(--level-ink)}
+.row{display:flex;justify-content:space-between;gap:12px;align-items:baseline}
+.cols{display:grid;grid-template-columns:minmax(0,1.6fr) minmax(0,1fr);gap:36px;margin-top:30px}
+.timeline{border-left:2px solid var(--rule);margin-left:6px}
+.item{display:block;width:100%;position:relative;padding:0 0 18px 20px}
+.item::before{content:"";position:absolute;left:-7px;top:5px;width:12px;height:12px;border-radius:50%;background:var(--sheet);border:2px solid var(--mute)}
+.item.traded::before{background:var(--cobalt);border-color:var(--cobalt)}.item.rejected::before{border-color:var(--level);background:var(--level)}
+.item:hover .clamp{color:var(--cobalt)}
+.clamp{display:-webkit-box;-webkit-line-clamp:2;-webkit-box-orient:vertical;overflow:hidden;max-width:74ch}
+.meter{height:6px;background:var(--rule);margin:3px 0 12px}.meter i{display:block;height:100%;background:var(--cobalt)}.meter i.hot{background:var(--down)}
+.score{display:grid;grid-template-columns:repeat(15,1fr);gap:4px;margin:8px 0}
+.score i{aspect-ratio:1;border:1px solid var(--rule);border-radius:2px}.score i.w{background:var(--up);border-color:var(--up)}.score i.l{background:var(--down);border-color:var(--down)}
+.stats{display:flex;flex-wrap:wrap;gap:10px 30px;margin:8px 0 26px}.stats .fig{font-size:22px;display:block}
+.block{margin-top:24px}
+.chart{position:relative}.chart svg{display:block;width:100%;height:190px;overflow:visible}
+.chart .tip{top:auto;transform:translate(-50%,-130%)}
+.empty{padding:26px 0;color:var(--mute)}
 .scroll{overflow-x:auto}
-table{width:100%;border-collapse:collapse}th,td{text-align:left;padding:9px 10px;border-bottom:1px solid var(--line);white-space:nowrap}
-th{font-size:12px;color:var(--mute);font-weight:600}th button{background:none;border:0;padding:0;color:inherit;font-weight:600}
-tbody tr{cursor:pointer}tbody tr:hover{background:var(--soft)}
-.filters{display:flex;gap:8px;flex-wrap:wrap;margin-bottom:12px}
-.filters input,.filters select{background:var(--panel);border:1px solid var(--line);border-radius:8px;padding:6px 10px}
-.filters input{flex:1 1 220px}
-.item{display:block;width:100%;text-align:left;background:var(--panel);border:1px solid var(--line);border-radius:12px;padding:14px 16px;margin-bottom:10px}
-.item:hover{border-color:var(--accent)}
-.clamp{display:-webkit-box;-webkit-line-clamp:2;-webkit-box-orient:vertical;overflow:hidden}
-.empty{padding:28px;text-align:center;color:var(--mute)}
-.track{position:relative;height:8px;border-radius:99px;background:var(--soft);margin:12px 0 4px}
-.track i{position:absolute;top:-4px;width:4px;height:16px;border-radius:2px;background:var(--accent);transform:translateX(-2px)}
-.bar{display:grid;grid-template-columns:130px 1fr 80px;gap:10px;align-items:center;margin:8px 0}
-.bar div{height:12px;border-radius:4px;min-width:2px}
-.flow{display:grid;grid-template-columns:repeat(auto-fit,minmax(150px,1fr));gap:10px}
-.step{background:var(--panel);border:1px solid var(--line);border-radius:12px;padding:12px;text-align:left}
-.step b{display:block}.step[aria-pressed=true]{border-color:var(--accent);background:var(--soft)}
-.n{display:inline-grid;place-items:center;width:22px;height:22px;border-radius:99px;background:var(--accent);color:#fff;font-size:12px;margin-bottom:8px}
-dialog{margin:0 0 0 auto;height:100vh;max-height:100vh;width:min(440px,100%);border:0;border-left:1px solid var(--line);background:var(--panel);color:var(--ink);padding:20px}
-dialog::backdrop{background:rgba(8,12,20,.45)}
-dt{font-size:12px;color:var(--mute);margin-top:12px}dd{margin:0;overflow-wrap:anywhere}
-.toast{position:fixed;right:18px;bottom:18px;background:var(--ink);color:var(--bg);padding:10px 14px;border-radius:10px;z-index:9}
-@media (max-width:820px){.app{grid-template-columns:1fr}aside{position:static;height:auto;flex-direction:row;overflow-x:auto;padding:10px}
-.brand-sub,.side-foot{display:none}.two{grid-template-columns:1fr}main{padding:0 14px 30px}}
-@media (prefers-reduced-motion:no-preference){.meter i,.item,.btn{transition:all .2s}}
+table{width:100%;border-collapse:collapse}th,td{text-align:left;padding:10px 12px 10px 0;border-bottom:1px solid var(--rule);white-space:nowrap}
+th{font-size:12px;color:var(--mute);font-weight:600}th button{color:inherit;font-weight:600}
+tbody tr{cursor:pointer}tbody tr:hover{background:var(--wash)}
+.filters{display:flex;gap:10px;flex-wrap:wrap;margin-bottom:18px}
+.filters input,.filters select{background:var(--sheet);border:1px solid var(--rule);border-radius:6px;padding:7px 11px}
+.filters input{flex:1 1 240px}
+.position{display:block;width:100%;padding:16px 0;border-bottom:1px solid var(--rule)}
+.track{position:relative;height:4px;background:var(--rule);margin:12px 0 6px}
+.track i{position:absolute;top:-6px;width:3px;height:16px;background:var(--cobalt);transform:translateX(-50%)}
+.hbar{display:grid;grid-template-columns:130px 1fr 80px;gap:10px;align-items:center;margin:8px 0}.hbar div{height:10px;min-width:2px}
+.flow{list-style:none;padding:0;display:grid;grid-template-columns:repeat(auto-fit,minmax(145px,1fr));margin:0 0 20px}
+.flow button{width:100%;height:100%;padding:14px 12px 12px 0;border-top:3px solid var(--rule)}
+.flow button[aria-pressed=true]{border-top-color:var(--cobalt)}.flow b{display:block}
+dialog{margin:0 0 0 auto;height:100vh;max-height:100vh;width:min(440px,100%);border:0;border-left:1px solid var(--rule);background:var(--sheet);color:var(--ink);padding:22px}
+dialog::backdrop{background:rgba(10,18,32,.45)}
+dt{font-size:12px;color:var(--mute);margin-top:14px}dd{margin:0;overflow-wrap:anywhere}
+.toast{position:fixed;right:18px;bottom:18px;background:var(--ink);color:var(--sheet);padding:10px 14px;border-radius:8px;z-index:9}
+.page{padding-top:22px}
+@media (max-width:860px){.tape,.cols{grid-template-columns:1fr}.wait{border-left:0;border-top:1px solid var(--rule)}.plot{height:260px;margin-right:62px}
+.quotes .lead .fig{font-size:38px}.quotes .day{margin-left:0;text-align:left}}
+@media (prefers-reduced-motion:no-preference){dialog[open]{animation:in .18s ease-out}@keyframes in{from{transform:translateX(24px)}}.meter i{transition:width .3s}}
 </style>
+<link rel="icon" href="data:,">
 </head>
 <body>
-<div class="app">
-<aside id="nav">
-  <div class="brand">paperdesk</div><div class="brand-sub">F&amp;O paper trading</div>
-</aside>
-<main>
-  <div class="top">
-    <div><h1 id="title">Overview</h1><div class="k" id="clock">connecting</div></div>
+<header>
+  <div class="wrap bar" style="padding-bottom:10px">
+    <div class="brand">paperdesk</div>
+    <nav id="nav" aria-label="Views"></nav>
     <div class="controls">
-      <span class="pill mute" id="status">loading</span>
-      <button class="btn" id="pause" aria-pressed="false">Pause refresh</button>
-      <button class="btn" id="theme">Theme</button>
+      <span id="status" class="mute">connecting</span>
+      <button id="pause" aria-pressed="false">Pause</button>
+      <button id="theme">Theme</button>
     </div>
   </div>
+</header>
+<main class="wrap">
+  <h1 id="title">Today</h1>
   <section id="view"></section>
+  <p class="small mute" id="clock"></p>
 </main>
-</div>
 <dialog id="drawer" aria-label="Details"></dialog>
 <script>
 "use strict";
@@ -113,32 +134,25 @@ const when = ts => ts ? new Date(ts).toLocaleString("en-IN", {day: "2-digit", mo
 const ago = s => s == null ? "never" : s < 90 ? s + "s ago" : s < 5400 ? Math.round(s / 60) + " min ago" : Math.round(s / 3600) + " h ago";
 const store = {get: k => { try { return localStorage.getItem(k); } catch { return null; } }, set: (k, v) => { try { localStorage.setItem(k, v); } catch {} }};
 
-const VIEWS = [["overview", "Overview"], ["positions", "Positions"], ["history", "History"], ["decisions", "Decisions"], ["pipeline", "Pipeline"]];
+const VIEWS = [["overview", "Today"], ["positions", "Positions"], ["history", "History"], ["decisions", "Decisions"], ["pipeline", "Pipeline"]];
 const ui = {view: "overview", q: "", setup: "all", result: "all", kind: "all", sort: ["closed_at", -1], step: 0, paused: false};
 let data = null, signature = "", renderedAt = 0, lastCycle = null;
 
 function go(view) { location.hash = view; }
 function nav() {
-  const box = $("nav");
-  box.querySelectorAll("button,.side-foot").forEach(x => x.remove());
   const counts = data ? {positions: data.positions.length, history: data.closed.length, decisions: data.decisions.length} : {};
-  for (const [id, label] of VIEWS)
-    box.append(el("button", {"aria-current": ui.view === id ? "page" : null, onclick: () => go(id)},
-      el("span", {text: label}), counts[id] != null ? el("span", {class: "count", text: counts[id]}) : null));
-  box.append(el("div", {class: "side-foot"}, el("div", {text: "Live charts"}),
-    el("a", {href: "https://www.tradingview.com/chart/?symbol=NSE%3ANIFTY", target: "_blank", rel: "noopener noreferrer", text: "NIFTY"}), " · ",
-    el("a", {href: "https://www.tradingview.com/chart/?symbol=NSE%3ABANKNIFTY", target: "_blank", rel: "noopener noreferrer", text: "BANKNIFTY"}),
-    el("div", {text: "Read only. No real money."})));
+  $("nav").replaceChildren(...VIEWS.map(([id, label]) => el("button", {"aria-current": ui.view === id ? "page" : null, onclick: () => go(id),
+    text: counts[id] ? `${label} ${counts[id]}` : label})));
 }
 
 function drawer(title, pairs) {
   const d = $("drawer"), list = el("dl");
   for (const [k, v] of pairs) list.append(el("dt", {text: k}), el("dd", {text: v == null || v === "" ? "-" : v}));
-  d.replaceChildren(el("div", {class: "row"}, el("h2", {text: title}), el("button", {class: "btn", text: "Close", onclick: () => d.close()})), list);
+  d.replaceChildren(el("div", {class: "row"}, el("h2", {text: title}), el("button", {text: "Close", onclick: () => d.close()})), list);
   d.showModal();
 }
 
-const panel = (title, ...kids) => el("div", {class: "panel"}, el("h2", {text: title}), ...kids);
+const panel = (title, ...kids) => el("div", {class: "block"}, el("h2", {text: title}), ...kids);
 const empty = text => el("div", {class: "empty", text});
 
 function lineChart(points, key, format, emptyText) {
@@ -167,52 +181,121 @@ function lineChart(points, key, format, emptyText) {
 
 const actionText = a => {
   const res = a.result || {}, what = [a.action, a.structure, a.symbol || a.buy, a.sell, a.position_id].filter(Boolean).join(" ");
-  return `${what} → ${res.status || "?"}${res.reasons && res.reasons.length ? ": " + res.reasons.join("; ") : ""}`;
+  return `${what}: ${res.status || "?"}${res.reasons && res.reasons.length ? ": " + res.reasons.join("; ") : ""}`;
 };
 const kindOf = d => !d.actions.length ? "none" : d.actions.some(a => a.result.status === "rejected") ? "rejected" : "traded";
 const KIND = {none: ["No trade", "mute"], traded: ["Traded", "up"], rejected: ["Rejected", "warn"]};
 
 function decisionItem(d) {
-  const [label, cls] = KIND[kindOf(d)];
-  return el("button", {class: "item", onclick: () => drawer("Decision " + when(d.ts), [["Market view", d.market_view],
+  const kind = kindOf(d), [label, cls] = KIND[kind];
+  return el("button", {class: "item " + kind, onclick: () => drawer("Decision " + when(d.ts), [["Market view", d.market_view],
       ...d.actions.flatMap((a, i) => [[`Action ${i + 1}`, actionText(a)], ["Setup", a.setup], ["Rationale", a.rationale || a.reason], ["Invalid if", a.invalidation]]),
       ["Cycle id", d.cycle_id]])},
-    el("div", {class: "row"}, el("span", {class: "k", text: when(d.ts)}), el("span", {class: "pill " + cls, text: label})),
-    el("div", {class: "clamp", text: d.market_view}), ...d.actions.map(a => el("div", {class: "k", text: actionText(a)})));
+    el("div", {class: "small"}, el("span", {class: "fig", text: when(d.ts) + "  "}), el("span", {class: cls, text: label})),
+    el("div", {class: "clamp", text: d.market_view}), ...d.actions.map(a => el("div", {class: "small mute", text: actionText(a)})));
+}
+
+const hhmm = ts => ts.slice(11, 16);
+
+function tape() {
+  const bars = data.candles, levels = data.levels;
+  if (!bars.length) return el("div", {class: "plot"}, empty("The chart fills in when the next cycle fetches candles."));
+  const spot = data.market["NSE:NIFTY 50"], last = spot ? spot.last : bars.at(-1).close;
+  const all = [...bars.flatMap(b => [b.high, b.low]), ...levels.map(l => l.price), last];
+  const lo = Math.min(...all), hi = Math.max(...all), pad = (hi - lo) * .06 || 1;
+  const SLOTS = Math.max(75, bars.length);  // a full session is 75 five-minute bars, so the day fills left to right
+  const x = i => (i + .5) / SLOTS * 100, y = v => (hi + pad - v) / (hi - lo + 2 * pad) * 100;
+  const root = svg("svg", {viewBox: "0 0 100 100", preserveAspectRatio: "none", role: "img",
+    "aria-label": `NIFTY five-minute candles, last ${num(last)}`});
+  const line = (x1, x2, y1, y2, stroke, extra) => svg("line", {x1, x2, y1, y2, stroke, "vector-effect": "non-scaling-stroke", ...extra});
+  const box = el("div", {class: "plot"}, root);
+  for (let k = 1; k <= 3; k++) {
+    const v = lo + (hi - lo) * k / 4;
+    root.append(line(0, 100, y(v), y(v), "var(--rule)"));
+    if ([...levels.map(l => l.price), last].every(t => Math.abs(y(t) - y(v)) > 5))  // never collide with a level or the price
+      box.append(el("span", {class: "axis", style: `top:${y(v)}%`, text: num(Math.round(v))}));
+  }
+  bars.forEach((b, i) => {
+    const color = b.close >= b.open ? "var(--up)" : "var(--down)";
+    root.append(line(x(i), x(i), y(b.high), y(b.low), color),
+      svg("rect", {x: x(i) - .38 * 100 / SLOTS, width: .76 * 100 / SLOTS, y: y(Math.max(b.open, b.close)),
+        height: Math.max(.35, Math.abs(y(b.open) - y(b.close))), fill: color}));
+  });
+  for (const l of levels) {
+    root.append(line(0, 100, y(l.price), y(l.price), "var(--level)", {"stroke-width": 1.5, "stroke-dasharray": "6 4"}));
+    box.append(el("span", {class: "axis level", style: `top:${y(l.price)}%`, title: l.label, text: num(l.price)}));
+  }
+  box.append(el("span", {class: "axis now", style: `top:${y(last)}%`, text: num(last)}));
+  const day = bars[0].ts.slice(0, 10);
+  for (const d of data.decisions.filter(d => d.ts.slice(0, 10) === day)) {  // where Claude looked
+    let i = bars.findLastIndex(b => b.ts.slice(11, 16) <= hhmm(d.ts));
+    if (i < 0) continue;
+    root.append(line(x(i), x(i), 96, 100, kindOf(d) === "traded" ? "var(--cobalt)" : "var(--mute)", {"stroke-width": 3}));
+  }
+  for (let i = 0; i < bars.length; i += Math.max(6, Math.ceil(bars.length / 6)))
+    box.append(el("span", {class: "time", style: `left:${x(i)}%`, text: hhmm(bars[i].ts)}));
+  const cross = line(0, 0, 0, 100, "var(--mute)", {visibility: "hidden"}), tip = el("div", {class: "tip"});
+  tip.hidden = true; root.append(cross); box.append(tip);
+  box.onpointermove = e => {
+    const r = root.getBoundingClientRect(), i = Math.max(0, Math.min(bars.length - 1, Math.floor((e.clientX - r.left) / r.width * SLOTS))), b = bars[i];
+    cross.setAttribute("x1", x(i)); cross.setAttribute("x2", x(i)); cross.setAttribute("visibility", "visible");
+    tip.hidden = false; tip.textContent = `${hhmm(b.ts)}\nopen  ${num(b.open)}\nhigh  ${num(b.high)}\nlow   ${num(b.low)}\nclose ${num(b.close)}`;
+    tip.style.left = x(i) > 60 ? "" : `calc(${x(i)}% + 12px)`; tip.style.right = x(i) > 60 ? `calc(${100 - x(i)}% + 12px)` : "";
+  };
+  box.onpointerleave = () => { tip.hidden = true; cross.setAttribute("visibility", "hidden"); };
+  return box;
+}
+
+function waiting() {
+  const spot = data.market["NSE:NIFTY 50"];
+  const rows = [...data.levels].sort((a, b) => b.price - a.price).map(l => {
+    const gap = spot ? l.price - spot.last : null;
+    return el("div", {class: "waitrow"}, el("div", {class: "row"}, el("span", {class: "fig", style: "font-size:22px;color:var(--level-ink)", text: num(l.price)}),
+      el("span", {class: "small mute", text: gap == null ? "" : `${num(Math.round(Math.abs(gap)))} points ${gap > 0 ? "above" : "below"}`})),
+      el("div", {text: l.label}));
+  });
+  return el("div", {class: "wait"}, el("h2", {text: data.positions.length ? "Watching" : "Claude is waiting for"}),
+    ...(rows.length ? rows : [el("div", {class: "waitrow mute", text: "No price levels in the latest decision."})]),
+    ...data.positions.map(p => el("button", {onclick: () => go("positions")}, el("div", {class: "row"},
+      el("b", {text: `Position ${p.id}`}), el("b", {class: tone(p.open_pnl), text: rs(p.open_pnl)})), el("div", {class: "small mute", text: p.symbols.join("  ")}))));
 }
 
 function overview() {
-  const r = data.report;
-  const kpi = (label, value, note, cls, target) => el("button", {class: "panel kpi", onclick: () => go(target)},
-    el("div", {class: "k", text: label}), el("div", {class: "v " + (cls || ""), text: value}), el("div", {class: "k", text: note}));
-  const spot = data.market["NSE:NIFTY 50"], bank = data.market["NSE:NIFTY BANK"], vix = data.market["NSE:INDIA VIX"];
-  const quote = (label, q) => kpi(label, q ? num(q.last) : "-", q ? "seen " + ago(q.age_seconds) : "not fetched yet", "", "decisions");
+  const r = data.report, spot = data.market["NSE:NIFTY 50"], chg = data.nifty_change_pct;
+  const quote = (label, q, extra) => el("div", {class: extra || ""}, el("span", {class: "small mute", text: label}),
+    el("span", {class: "fig", text: q ? num(q.last) : "-"}));
+  const lead = quote("NIFTY 50", spot, "lead");
+  if (chg != null) lead.append(el("span", {class: tone(chg), text: `${chg > 0 ? "+" : ""}${chg}% today`}));
+  const results = data.closed.slice().reverse().slice(-data.min_sample);
   const meters = data.limits.map(l => {
     const f = l.unit === "rs" ? rs : num, share = Math.min(100, l.used / l.limit * 100);
-    return el("div", {}, el("div", {class: "row"}, el("span", {text: l.name}), el("span", {class: "mute", text: `${f(l.used)} of ${f(l.limit)}`})),
+    return el("div", {}, el("div", {class: "row"}, el("span", {text: l.name}), el("span", {class: "mute small", text: `${f(l.used)} of ${f(l.limit)}`})),
       el("div", {class: "meter"}, el("i", {class: share > 75 ? "hot" : null, style: `width:${share}%`})));
   });
+  const stat = (label, value, cls) => el("div", {}, el("span", {class: "small mute", text: label}), el("span", {class: "fig " + (cls || ""), text: value}));
   return [
-    el("div", {class: "grid kpis"},
-      kpi("Day P&L", rs(data.day_pnl), "after charges", tone(data.day_pnl), "positions"),
-      kpi("Closed net", rs(r.net), `${rs(r.costs)} paid in charges`, tone(r.net), "history"),
-      kpi("Trades", String(r.trades), `win rate ${r.win_pct}%`, "", "history"),
-      kpi("Expectancy", r.expectancy_r + " R", r.verdict, tone(r.expectancy_r), "history")),
-    el("div", {class: "grid kpis"}, quote("NIFTY 50", spot), quote("BANK NIFTY", bank), quote("INDIA VIX", vix),
-      kpi("Virtual capital", rs(data.capital), `max drawdown ${rs(r.max_drawdown)}`, "", "history")),
-    el("div", {class: "grid two"}, panel("NIFTY at each decision", lineChart(data.nifty, "price", num, "Needs at least two cycles.")), panel("Risk limits used", ...meters)),
-    el("h2", {text: "Latest decisions"}),
-    ...(data.decisions.length ? data.decisions.slice(0, 3).map(decisionItem) : [empty("No decisions yet.")])
+    el("div", {class: "quotes"}, lead, quote("Bank Nifty", data.market["NSE:NIFTY BANK"]), quote("India VIX", data.market["NSE:INDIA VIX"]),
+      el("div", {class: "day"}, el("span", {class: "small mute", text: "Day P&L after charges"}), el("span", {class: "fig " + tone(data.day_pnl), style: "font-size:36px", text: rs(data.day_pnl)}))),
+    el("div", {class: "tape"}, tape(), waiting()),
+    el("div", {class: "cols"},
+      el("div", {}, el("h2", {text: "Decisions"}), data.decisions.length ? el("div", {class: "timeline"}, ...data.decisions.slice(0, 6).map(decisionItem)) : empty("No decisions yet.")),
+      el("div", {}, el("h2", {text: "Is there an edge?"}),
+        el("div", {class: "score", role: "img", "aria-label": `${r.trades} of ${data.min_sample} trades closed`},
+          ...Array.from({length: data.min_sample}, (_, i) => el("i", {class: results[i] ? (results[i].net > 0 ? "w" : "l") : null}))),
+        el("div", {class: "small mute", text: r.verdict}),
+        el("div", {class: "stats"}, stat("Closed net", rs(r.net), tone(r.net)), stat("Expectancy", r.expectancy_r + " R", tone(r.expectancy_r)),
+          stat("Win rate", r.win_pct + "%"), stat("Charges", rs(r.costs)), stat("Drawdown", rs(r.max_drawdown))),
+        el("h2", {text: "Risk used"}), ...meters, el("div", {class: "small mute", text: `Virtual capital ${rs(data.capital)}`})))
   ];
 }
 
 function positions() {
-  if (!data.positions.length) return [panel("Open positions", empty("Flat. A position appears here when the desk fills a trade."))];
+  if (!data.positions.length) return [el("div", {class: "page"}, panel("Open positions", empty("Flat. A position appears here when the desk fills a trade.")))];
   return data.positions.map(p => {
     const lo = Math.min(p.stop, p.target), hi = Math.max(p.stop, p.target), single = p.symbols.length === 1;
     const value = p.last == null ? null : single ? p.last : p.last - p.entry;
     const at = value == null ? null : Math.max(0, Math.min(100, (value - p.stop) / (p.target - p.stop) * 100));
-    return el("button", {class: "item", onclick: () => drawer(`Position #${p.id}`, [["Contracts", p.symbols.join("  ")], ["Quantity", String(p.qty)],
+    return el("button", {class: "position", onclick: () => drawer(`Position #${p.id}`, [["Contracts", p.symbols.join("  ")], ["Quantity", String(p.qty)],
         ["Entry", num(p.entry)], ["Last seen", num(p.last)], [single ? "Stop" : "Stop (P&L per unit)", num(p.stop)], [single ? "Target" : "Target (P&L per unit)", num(p.target)],
         ["Planned risk", rs(p.risk)], ["Expiry", p.expiry], ["Horizon", p.horizon], ["Setup", p.setup], ["Rationale", p.rationale], ["Invalid if", p.invalidation], ["Opened", when(p.opened_at)]])},
       el("div", {class: "row"}, el("b", {text: `#${p.id} ${p.symbols.join("  ")}`}), el("b", {class: tone(p.open_pnl), text: rs(p.open_pnl)})),
@@ -261,15 +344,15 @@ function search(placeholder, onchange) {
 
 function history_() {
   const setups = Object.entries(data.report.by_setup), max = Math.max(1, ...setups.map(([, s]) => Math.abs(s.net)));
-  const bars = setups.map(([name, s]) => el("div", {class: "bar"}, el("span", {text: `${name} (${s.trades})`}),
+  const bars = setups.map(([name, s]) => el("div", {class: "hbar"}, el("span", {text: `${name} (${s.trades})`}),
     el("span", {}, el("div", {style: `width:${Math.abs(s.net) / max * 100}%;background:var(--${s.net >= 0 ? "up" : "down"})`})), el("span", {class: tone(s.net), text: rs(s.net)})));
   return [
-    el("div", {class: "grid two"}, panel("Cumulative net after charges", lineChart(data.equity, "net", rs, "Needs at least two closed trades.")),
+    el("div", {class: "cols"}, panel("Cumulative net after charges", lineChart(data.equity, "net", rs, "Needs at least two closed trades.")),
       panel("Net by setup", ...(bars.length ? bars : [empty("No closed trades yet.")]))),
     el("div", {class: "filters"}, search("Search setup, contract, lesson", paintHistory),
       select("setup", "Setup", ui.setup, [["all", "All setups"], ...setups.map(([s]) => [s, s])], v => { ui.setup = v; paintHistory(); }),
       select("result", "Result", ui.result, [["all", "Wins and losses"], ["win", "Wins"], ["loss", "Losses"]], v => { ui.result = v; paintHistory(); })),
-    el("div", {class: "panel", id: "rows"}, historyTable())
+    el("div", {id: "rows"}, historyTable())
   ];
 }
 
@@ -280,9 +363,9 @@ function decisionList() {
 }
 const paintDecisions = () => { const box = $("rows"); if (box) box.replaceChildren(...decisionList()); };
 function decisions() {
-  return [el("div", {class: "filters"}, search("Search Claude's reasoning", paintDecisions),
+  return [el("div", {class: "filters page"}, search("Search Claude's reasoning", paintDecisions),
     select("kind", "Type", ui.kind, [["all", "All decisions"], ["traded", "Traded"], ["rejected", "Rejected by risk engine"], ["none", "No trade"]], v => { ui.kind = v; paintDecisions(); })),
-    el("div", {id: "rows"}, ...decisionList())];
+    el("div", {id: "rows", class: "timeline"}, ...decisionList())];
 }
 
 const STEPS = [
@@ -295,10 +378,10 @@ const STEPS = [
   ["Paper fill", "Costs included", "Buys fill at the ask and sells at the bid, with slippage and Zerodha charges."],
   ["Ledger", "This portal", "Positions, decisions, trades and lessons are stored locally and shown here, read only."]];
 function pipeline() {
-  return [el("div", {class: "flow grid"}, ...STEPS.map(([name, short], i) => el("button", {class: "step", "aria-pressed": ui.step === i ? "true" : "false", onclick: () => { ui.step = i; render(); }},
-      el("span", {class: "n", text: i + 1}), el("b", {text: name}), el("span", {class: "k", text: short})))),
-    panel(`${ui.step + 1}. ${STEPS[ui.step][0]}`, el("p", {text: STEPS[ui.step][2]})),
-    el("p", {class: "k", text: "One cycle runs about every 10 minutes. Lessons from step 4 feed step 5 of later cycles. Nothing here can place a real order."})];
+  return [el("div", {class: "page"}, el("ol", {class: "flow"}, ...STEPS.map(([name, short], i) => el("li", {}, el("button", {"aria-pressed": ui.step === i ? "true" : "false", onclick: () => { ui.step = i; render(); }},
+      el("b", {text: `${i + 1}. ${name}`}), el("span", {class: "small mute", text: short}))))),
+    panel(STEPS[ui.step][0], el("p", {text: STEPS[ui.step][2]})),
+    el("p", {class: "small mute", text: "One cycle runs about every 10 minutes. Lessons from step 4 feed step 5 of later cycles. Nothing here can place a real order."}))];
 }
 
 const RENDER = {overview, positions, history: history_, decisions, pipeline};
@@ -313,11 +396,11 @@ function render() {
   renderedAt = Date.now();
 }
 function header() {
-  $("clock").textContent = `${when(data.time)} IST · last decision ${ago(data.last_cycle_age_seconds)}`;
+  $("clock").textContent = `Read only, no real money. Updated ${when(data.time)} IST. Prices are as of the last cycle.`;
   const late = data.last_cycle_age_seconds == null || data.last_cycle_age_seconds > 1500;
   const s = $("status");
-  s.textContent = data.halted ? "Halted: " + data.halted : late ? "No recent decision" : "Decided in last 25 min";
-  s.className = "pill " + (data.halted ? "down" : late ? "warn" : "up");
+  s.textContent = data.halted ? "Halted: " + data.halted : late ? "No recent decision" : `Decided ${ago(data.last_cycle_age_seconds)}`;
+  s.className = (data.halted ? "down" : late ? "warn" : "up");
 }
 function toast(text) { const t = el("div", {class: "toast", role: "status", text}); document.body.append(t); setTimeout(() => t.remove(), 5000); }
 
@@ -336,7 +419,7 @@ async function tick() {
     if (!typing && (sig !== signature || Date.now() - renderedAt > 60000)) { signature = sig; render(); }
   } catch (e) {
     $("status").textContent = "Cannot reach the desk: " + e.message;
-    $("status").className = "pill down";
+    $("status").className = "down";
   }
 }
 
@@ -346,7 +429,7 @@ function route() {
   ui.q = "";
   render();
 }
-$("pause").onclick = () => { ui.paused = !ui.paused; $("pause").setAttribute("aria-pressed", ui.paused); $("pause").textContent = ui.paused ? "Resume refresh" : "Pause refresh"; tick(); };
+$("pause").onclick = () => { ui.paused = !ui.paused; $("pause").setAttribute("aria-pressed", ui.paused); $("pause").textContent = ui.paused ? "Resume" : "Pause"; tick(); };
 function theme(t) { document.documentElement.dataset.theme = t; store.set("theme", t); }
 $("theme").onclick = () => theme(document.documentElement.dataset.theme === "dark" ? "light" : "dark");
 theme(store.get("theme") || (matchMedia("(prefers-color-scheme: dark)").matches ? "dark" : "light"));
