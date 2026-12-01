@@ -80,6 +80,13 @@ class Feed:
         symbol = urllib.parse.quote(f"{stock}.NS", safe="") if stock else INDEX
         return self._get("interval=1m&range=1d", 5, ttl=10, symbol=symbol)
 
+    def technical_bars(self, symbol: str) -> tuple[dict, dict]:
+        """(5-minute bars for a month, daily bars for six months) for a stock or NIFTY / BANKNIFTY."""
+        index = {"NIFTY": INDEX, "BANKNIFTY": "%5ENSEBANK"}.get(symbol)
+        code = index or urllib.parse.quote(f"{symbol}.NS", safe="")
+        return (self._get("interval=5m&range=1mo", 5, ttl=60, symbol=code),
+                self._get("interval=1d&range=6mo", 5, ttl=900, symbol=code))
+
     def history(self, day: str | None = None) -> dict:
         data = self._get("interval=5m&range=1mo", 5, ttl=900)
         days = sorted({c["ts"][:10] for c in data["candles"]}, reverse=True)

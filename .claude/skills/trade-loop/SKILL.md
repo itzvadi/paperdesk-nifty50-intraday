@@ -30,6 +30,10 @@ nothing more: run this cycle, price from Kite, and let `mark` decide exits. A le
    - **Equity intraday:** one `mode=quote` call with `NSE:<symbol>` for every name in `config.toml`
      `[universe] equities`, then `.venv/bin/paperdesk screen`. For the 2 or 3 best candidates only, check
      `mode=historical` 15minute, then re-quote them just before submitting.
+   - **Technicals (for the 2 or 3 candidates only):** fetch `mode=historical` 15minute for the last 10 days and day for
+     the last 3 months, then `.venv/bin/paperdesk technicals <instrument_token>`. Note trend, momentum and the nearest
+     pivot in the rationale. They describe; they are not a signal on their own, and never move a stop to a pivot just
+     to pass the reward:risk check.
 4. **Exits.** `.venv/bin/paperdesk mark`.
    **Lessons are in the database.** Run `.venv/bin/paperdesk lessons` before any entry. A new trade must cite, in
    `lessons_applied`, every lesson on its setup plus the three newest, each as `"L<id>: how this entry respects it"`;

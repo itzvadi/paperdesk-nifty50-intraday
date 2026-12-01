@@ -75,6 +75,9 @@ button.drow:hover{background:var(--wash)}.drow.head{color:var(--mute);font-size:
 .gate.near{border-color:var(--level);color:var(--level-ink)}.gate.full{border-color:var(--down);color:var(--down)}
 .strip{display:flex;flex-wrap:wrap;gap:6px 26px;justify-content:flex-end;padding:10px 14px}
 .wrapcells td{white-space:normal}.wrapcells tbody tr{cursor:default}
+.ladder{background:var(--sheet);border:1px solid var(--rule);border-radius:10px;max-width:520px;overflow:hidden}
+.rung{display:grid;grid-template-columns:1fr 110px 80px;gap:10px;padding:7px 16px;border-bottom:1px solid var(--rule)}.rung .fig{font-size:18px;text-align:right}.rung span:last-child{text-align:right}
+.rung.now{background:var(--ink);color:var(--sheet)}.rung.up b{color:var(--up)}.rung.down b{color:var(--down)}
 .meter{height:6px;background:var(--rule);margin:3px 0 12px}.meter i{display:block;height:100%;background:var(--cobalt)}.meter i.hot{background:var(--down)}
 .score{display:grid;grid-template-columns:repeat(15,1fr);gap:4px;margin:8px 0}
 .score i{aspect-ratio:1;border:1px solid var(--rule);border-radius:2px}.score i.w{background:var(--up);border-color:var(--up)}.score i.l{background:var(--down);border-color:var(--down)}
@@ -189,7 +192,7 @@ const when = ts => ts ? new Date(ts).toLocaleString("en-IN", {day: "2-digit", mo
 const ago = s => s == null ? "never" : s < 90 ? s + "s ago" : s < 5400 ? Math.round(s / 60) + " min ago" : Math.round(s / 3600) + " h ago";
 const store = {get: k => { try { return localStorage.getItem(k); } catch { return null; } }, set: (k, v) => { try { localStorage.setItem(k, v); } catch {} }};
 
-const VIEWS = [["overview", "Overview"], ["history", "History"], ["decisions", "Decisions"], ["gates", "Gates"], ["pipeline", "Pipeline"]];
+const VIEWS = [["overview", "Overview"], ["technicals", "Technicals"], ["history", "History"], ["decisions", "Decisions"], ["gates", "Gates"], ["pipeline", "Pipeline"]];
 const ui = {board: "positions", sel: null, product: "all", side: "all", open: {}, chartDay: "", tab: "trades", date: "all", arch: "paper", node: "claude", view: "overview", q: "", setup: "all", result: "all", kind: "all", sort: ["closed_at", -1], step: 0, paused: false};
 let data = null, signature = "", renderedAt = 0, lastCycle = null, live = null, past = null;
 
@@ -624,6 +627,39 @@ function fillsTable() {
       el("td", {class: "num", text: num(f.price)}), el("td", {text: f.trade}))))));
 }
 
+// Kite-style technicals from Yahoo candles, with the paper trade's own levels on the same ladder.
+let tech = null;
+async function techTick() {
+  if (ui.paused || ui.view !== "technicals" || !data) return;
+  const symbol = ui.symbol || data.positions.find(p => p.structure === "EQ")?.underlying || "NIFTY";
+  ui.symbol = symbol;
+  try { tech = await (await fetch("/technicals?symbol=" + encodeURIComponent(symbol), {cache: "no-store"})).json(); } catch { tech = {symbol, error: "cannot reach the desk"}; }
+  if (ui.view === "technicals" && !document.activeElement?.matches("select")) render();
+}
+function ladder(view, price, trades) {
+  const marks = Object.entries(view.pivots).map(([name, v]) => ({name, v}));
+  const mine = trades.flatMap(p => [["Entry", p.entry, ""], ["Stop", p.stop_price, "down"], ["Target", p.target_price, "up"]].map(([name, v, cls]) => ({name: `${name} #${p.id}`, v, cls})));
+  const rows = [...marks, ...mine, {name: "Price now", v: price, cls: "now"}].sort((a, b) => b.v - a.v);
+  return el("div", {class: "ladder"}, ...rows.map(r => el("div", {class: "rung " + (r.cls || "")},
+    el("b", {text: r.name}), el("span", {class: "fig", text: num(r.v)}),
+    el("span", {class: "small mute", text: r.cls === "now" ? "" : `${r.v >= price ? "+" : ""}${((r.v / price - 1) * 100).toFixed(2)}%`}))));
+}
+function technicals() {
+  if (!tech) techTick();
+  const frame = ui.frame || "intraday";
+  const picker = el("div", {class: "filters page"},
+    select("symbol", "Symbol", ui.symbol || "NIFTY", data.universe.map(v => [v, v]), v => { ui.symbol = v; tech = null; render(); }),
+    select("frame", "Timeframe", frame, [["intraday", "Intraday: 15-minute, yesterday's pivots"], ["daily", "Daily: last week's pivots (like Kite)"]], v => { ui.frame = v; render(); }));
+  if (!tech || tech.symbol !== (ui.symbol || tech.symbol)) return [picker, empty("Loading.")];
+  const view = tech[frame];
+  if (!view || tech.price == null) return [picker, empty(tech.error || "No data for this symbol.")];
+  const cards = el("div", {class: "sum"}, ...[["trend", "Trend"], ["momentum", "Momentum"], ["volatility", "Volatility"]].map(([k, label]) =>
+    el("div", {}, el("span", {class: "small mute", text: label}), el("span", {class: "fig", text: view.factors[k].label}), el("span", {class: "small mute", text: view.factors[k].detail}))));
+  const trades = data.positions.filter(p => p.structure === "EQ" && p.underlying === tech.symbol);
+  return [picker, el("h2", {}, `${tech.symbol} ${num(tech.price)}`), cards, el("h2", {text: "Support and resistance"}),
+    view.pivots ? ladder(view, tech.price, trades) : empty("Not enough history for pivots."),
+    el("p", {class: "small mute", text: `${view.from ? `Pivots from ${view.from.label}: high ${num(view.from.high)}, low ${num(view.from.low)}, close ${num(view.from.close)}. ` : ""}Yahoo candles to ${when(tech.as_of)}${tech.error ? " (feed failing)" : ""}. Our own rules, not Kite's, so values can differ. Descriptive, not a buy or sell signal.`})];
+}
 function gateStrip() {
   const pill = (label, value, share) => el("span", {class: "gate" + (share >= .9 ? " full" : share >= .7 ? " near" : "")},
     el("span", {class: "mute", text: label}), el("b", {text: value}));
@@ -840,7 +876,7 @@ function pipeline() {
 }
 
 const limit = name => data.limits.find(l => l.name === name).limit;
-const RENDER = {overview, gates, history: history_, decisions, pipeline};
+const RENDER = {overview, technicals, gates, history: history_, decisions, pipeline};
 function render() {
   nav();
   $("title").textContent = VIEWS.find(v => v[0] === ui.view)[1];
@@ -899,6 +935,7 @@ $("theme").onclick = () => theme(document.documentElement.dataset.theme === "dar
 loadDays().then(() => data && render());
 liveTick();
 setInterval(liveTick, 10000);
+setInterval(techTick, 60000);
 theme(store.get("theme") || (matchMedia("(prefers-color-scheme: dark)").matches ? "dark" : "light"));
 addEventListener("hashchange", route);
 route();

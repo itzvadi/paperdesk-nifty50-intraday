@@ -5,6 +5,7 @@ from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
 from urllib.parse import parse_qs, urlsplit
 
+from . import technicals
 from .engine import MIN_SAMPLE
 from .feed import IST, Feed
 
@@ -228,7 +229,7 @@ def snapshot(desk) -> dict:
     rules = {**{k: r[k] for k in ("min_reward_risk", "risk_per_trade_pct")},
              **{k: desk.cfg["market"][k] for k in ("no_entry_after", "square_off")}}
     return {"rules": rules, "book": book_rows, "book_charges": book_charges, "fills": fills, "limits": limits, "lessons": desk.lessons(500), "watcher_age_seconds": watcher_age, "candles": [dict(b) for b in bars], "levels": levels, "nifty_change_pct": change,
-            "min_sample": MIN_SAMPLE, "days": [days[k] for k in sorted(days, reverse=True)],
+            "universe": ["NIFTY", "BANKNIFTY", *desk.cfg["universe"]["equities"]], "min_sample": MIN_SAMPLE, "days": [days[k] for k in sorted(days, reverse=True)],
             "time": now.isoformat(timespec="seconds"), "capital": desk.cfg["account"]["capital"],
             "halted": halt.read_text() if halt.exists() else None, "day_pnl": round(day, 2), "week_pnl": round(week, 2), "realised": realised, "unrealised": unrealised,
             "market": market, "positions": positions, "closed": closed[::-1], "equity": equity, "report": report,
@@ -261,6 +262,14 @@ def make_server(open_desk, port: int = 8600, feed: Feed | None = None) -> Thread
                 return self._send(200, json.dumps(feed.live(stock)).encode(), "application/json")
             if url.path == "/estimate":
                 return self._send(200, json.dumps(estimates(open_desk(), feed)).encode(), "application/json")
+            if url.path == "/technicals":
+                symbol = parse_qs(url.query).get("symbol", [""])[0]
+                if symbol not in ("NIFTY", "BANKNIFTY", *open_desk().cfg["universe"]["equities"]):
+                    return self._send(400, b"unknown symbol")
+                five, days = feed.technical_bars(symbol)
+                body = {**technicals.summary(five["candles"], days["candles"]), "symbol": symbol,
+                        "error": five["error"] or days["error"], "source": five["source"]}
+                return self._send(200, json.dumps(body).encode(), "application/json")
             if url.path == "/history":
                 day = parse_qs(url.query).get("day", [None])[0]
                 return self._send(200, json.dumps(feed.history(day)).encode(), "application/json")

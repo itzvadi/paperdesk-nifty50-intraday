@@ -7,6 +7,7 @@ import time
 import tomllib
 from pathlib import Path
 
+from . import technicals
 from .engine import Desk
 from .feed import Feed
 from .summary import text as summary_text
@@ -52,6 +53,7 @@ def main(argv=None) -> int:
     ls.add_argument("position_id", type=int)
     ls.add_argument("text")
     sub.add_parser("lessons")
+    sub.add_parser("technicals", help="factors and pivots from stored Kite candles").add_argument("token", type=int)
     sub.add_parser("halt").add_argument("reason", nargs="?", default="halted by user")
     a = ap.parse_args(argv)
     if a.cmd == "summary":
@@ -97,6 +99,10 @@ def main(argv=None) -> int:
         elif a.cmd == "lesson":
             out = {"lesson_id": desk.add_lesson(a.position_id, a.text)}
             append_journal(desk.lessons(1000), a.position_id)
+        elif a.cmd == "technicals":
+            rows = lambda interval: [dict(r) for r in desk.db.execute(  # noqa: E731
+                "SELECT ts, open, high, low, close FROM candles WHERE token=? AND interval=? ORDER BY ts", (a.token, interval))]
+            out = technicals.summary(rows("15minute"), rows("day"))
         elif a.cmd == "lessons":
             out = desk.lessons(1000)
         elif a.cmd == "halt":
