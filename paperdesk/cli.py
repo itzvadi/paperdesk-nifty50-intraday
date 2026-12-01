@@ -1,0 +1,75 @@
+"""`paperdesk state|submit|mark|review|report|halt|resume|ingest`. All output is JSON."""
+import argparse
+import json
+import os
+import sys
+import tomllib
+from pathlib import Path
+
+from .engine import Desk
+
+ROOT = Path(__file__).resolve().parents[1]
+JOURNAL = ROOT / "journal" / "lessons.md"
+
+
+def data_dir() -> Path:
+    return Path(os.environ.get("PAPERDESK_DATA") or Path.home() / "Library/Application Support/PaperDesk")
+
+
+def open_desk() -> Desk:
+    return Desk(data_dir(), tomllib.loads((ROOT / "config.toml").read_text()))
+
+
+def append_journal(lessons: list[dict], position_id: int) -> None:
+    """Human-readable copy of the lesson; the database stays the source of truth."""
+    r = next(x for x in lessons if x["position_id"] == position_id)
+    JOURNAL.parent.mkdir(parents=True, exist_ok=True)
+    with JOURNAL.open("a") as f:
+        f.write(f"\n## #{r['position_id']} {r['setup']} ({r['ts'][:10]}) net {r['net']:.0f}\n"
+                f"- Outcome: {r['outcome']}\n- Lesson: {r['lesson']}\n")
+
+
+def main(argv=None) -> int:
+    ap = argparse.ArgumentParser(prog="paperdesk")
+    sub = ap.add_subparsers(dest="cmd", required=True)
+    for name in ("state", "mark", "report", "resume", "ingest"):
+        sub.add_parser(name)
+    sub.add_parser("submit").add_argument("file", help="decision JSON file, or - for stdin")
+    rv = sub.add_parser("review")
+    rv.add_argument("position_id", type=int)
+    rv.add_argument("--outcome", required=True)
+    rv.add_argument("--lesson", required=True)
+    sub.add_parser("halt").add_argument("reason", nargs="?", default="halted by user")
+    a = ap.parse_args(argv)
+
+    desk = open_desk()
+    try:
+        if a.cmd == "state":
+            out = desk.state()
+        elif a.cmd == "mark":
+            out = desk.mark()
+        elif a.cmd == "report":
+            out = desk.report()
+        elif a.cmd == "ingest":
+            out = desk.ingest(json.load(sys.stdin))
+        elif a.cmd == "submit":
+            out = desk.submit(json.loads(sys.stdin.read() if a.file == "-" else Path(a.file).read_text()))
+        elif a.cmd == "review":
+            desk.review(a.position_id, a.outcome, a.lesson)
+            append_journal(desk.lessons(1000), a.position_id)
+            out = {"reviewed": a.position_id}
+        elif a.cmd == "halt":
+            desk.halt(a.reason)
+            out = {"halted": a.reason}
+        else:
+            desk.resume()
+            out = {"halted": None}
+    except ValueError as e:
+        print(f"error: {e}", file=sys.stderr)
+        return 2
+    print(json.dumps(out, indent=1))
+    return 0
+
+
+if __name__ == "__main__":
+    sys.exit(main())

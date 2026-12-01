@@ -1,0 +1,32 @@
+# F&O paper desk limits. All money is virtual. The engine enforces these; Claude must not edit them.
+[account]
+capital = 1000000              # virtual rupees; large enough for one index futures lot
+
+[risk]
+risk_per_trade_pct = 1.0       # loss at stop (spread: max loss) incl. estimated charges
+max_open_risk_pct = 4.0
+max_positions = 4
+max_entries_per_day = 6
+daily_loss_limit_pct = 3.0     # realised today + open P&L; blocks new entries
+weekly_loss_limit_pct = 6.0
+max_option_premium_pct = 3.0   # premium paid for a long option (a stop can be gapped through)
+futures_margin_pct = 15.0      # APPROXIMATION of SPAN + exposure margin
+max_capital_used_pct = 60.0
+min_reward_risk = 1.5          # futures and long options
+min_days_to_expiry = 1         # no new positions in contracts expiring today
+
+[market]
+open = "09:15"
+close = "15:30"
+no_entry_after = "14:45"
+square_off = "15:15"           # intraday positions, and anything expiring today
+max_quote_age_seconds = 180
+max_bid_ask_spread_pct = 3.0   # wider than this is treated as illiquid
+
+[fills]
+# Buys fill at best ask, sells at best bid, then this much worse again.
+slippage_pct_futures = 0.01
+slippage_pct_options = 0.10
+
+[universe]
+underlyings = ["NIFTY", "BANKNIFTY"]

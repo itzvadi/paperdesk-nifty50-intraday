@@ -1,0 +1,51 @@
+---
+name: trade-loop
+description: One F&O paper-trading cycle - refresh quotes, apply exits, review closed trades, decide, submit. Use for /trade-loop, "start paper trading", or each /loop tick.
+---
+
+# One paper-trading cycle
+
+You trade the PAPER book on your own. No approval is needed. There is no real money and no real-order code.
+Never call any Kite tool except `market` (and `session` status/login). Never edit `config.toml`, `paperdesk/`
+or the hook during trading. If a rule blocks a trade, record that; do not work around it.
+
+Run every command as `.venv/bin/paperdesk ...` from the project root.
+
+1. **Clock.** `date`. Weekend, holiday or outside 09:15-15:30 IST: say so, run the end-of-day skill if it has
+   not run today, and stop the loop.
+2. **State.** `.venv/bin/paperdesk state`. Read `journal/playbook.md` and the `lessons` list in the output.
+3. **Fetch data** with the Kite `market` tool. A hook feeds replies to the desk; wait for its
+   "paperdesk captured N quotes" note. If it says FAILED or no note appears, stop and tell the user.
+   - `mode=quote`: `NSE:NIFTY 50`, `NSE:NIFTY BANK`, `NSE:INDIA VIX`, every symbol of every open position.
+   - `mode=option_chain` (underlying NIFTY or BANKNIFTY, an expiry at least 1 day away, a small page of strikes
+     near spot using `from`/`limit`) to learn contracts, then `mode=quote` for the few you are considering.
+   - Futures: `mode=search`, `filter_on=underlying`, `query=NFO:NIFTY`, `verbosity=full` (or get_by_id).
+   - Context when useful: `mode=historical` (5minute / 15minute / day) on the index token.
+   - If a call needs login, use `session` and give the user the login link. Do not trade without data.
+4. **Exits.** `.venv/bin/paperdesk mark`.
+5. **Review every unreviewed closed trade** before any new entry:
+   `.venv/bin/paperdesk review ID --outcome "<what happened vs plan>" --lesson "<one testable change or repeat>"`
+   Be specific and honest. Separate bad process from bad luck. Costs count.
+6. **Decide.** Write `decisions/<cycle_id>.json` (cycle_id = `YYYYMMDD-HHMM`) and
+   `.venv/bin/paperdesk submit decisions/<cycle_id>.json`. Submit even when doing nothing (empty `decisions`)
+   so the view is logged.
+
+```json
+{"cycle_id": "20261202-1005", "market_view": "trend, levels, VIX, what you expect and why",
+ "decisions": [
+  {"action": "open", "structure": "SPREAD", "buy": "NFO:...", "sell": "NFO:...",
+   "stop_loss_pct": 50, "take_profit_pct": 60, "horizon": "intraday",
+   "setup": "trend-pullback", "rationale": "...", "invalidation": "...", "lessons_applied": ["#3: ..."]},
+  {"action": "open", "structure": "OPTION", "symbol": "NFO:...", "stop": 80, "target": 140, "setup": "...",
+   "rationale": "...", "invalidation": "..."},
+  {"action": "open", "structure": "FUT", "symbol": "NFO:...", "side": "SELL", "stop": 26100, "target": 25850,
+   "setup": "...", "rationale": "...", "invalidation": "..."},
+  {"action": "close", "position_id": 2, "reason": "invalidation hit: ..."}
+ ]}
+```
+
+   - The engine picks the quantity. Option stop/target are premiums. Spread percentages are of max loss / max profit.
+   - Reuse the same short `setup` tags so results can be compared.
+   - Name an `invalidation` you can check next cycle, and close when it happens.
+   - Do not trade to be busy. No clear setup means no trade. Never chase after a loss.
+7. **Report** in at most 6 lines: view, what was filled or rejected (with the reason), open P&L, lesson applied.

@@ -1,0 +1,11 @@
+---
+name: eod
+description: End-of-day review of the F&O paper desk - results, mistakes, lessons. Use after 15:30 IST or when asked how paper trading went.
+---
+
+1. `.venv/bin/paperdesk mark`, then `state` and `report`. Review any unreviewed trade first.
+2. Re-read today's `decisions/*.json`. Compare each view with what the market did.
+3. Tell the user, numbers first: trades, net after charges, expectancy in R, drawdown, rejections, rules that
+   blocked, and the `verdict` line from `report` verbatim. Under 30 trades, claim no edge either way.
+4. Promote a lesson into `journal/playbook.md` only if 3 or more separate trades support it; cite their ids.
+5. Say plainly if the evidence points to stopping.

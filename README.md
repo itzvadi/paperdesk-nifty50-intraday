@@ -1,0 +1,28 @@
+# paperdesk
+
+Claude-assisted **paper** trading for NIFTY / BANKNIFTY F&O. Claude decides on its own; a deterministic
+engine enforces limits and simulates fills. No real orders can be placed from this project.
+
+## Run it (market hours, weekdays)
+```bash
+make setup          # once
+cd <this folder> && claude
+```
+Then in Claude Code: log in to Kite when asked, and start `/loop 5m /trade-loop`. After 15:30: `/eod`.
+Keep the Mac awake (`caffeinate -dims` in another terminal). Stop new entries: `.venv/bin/paperdesk halt`.
+
+## How it works
+Kite connector (free, read-only here) -> PostToolUse hook -> desk database -> `state` -> Claude's JSON
+proposal -> schema check -> risk rules and sizing -> simulated fill -> exits -> mandatory review -> lessons.
+
+- Allowed: futures (with stop), bought options, two-leg vertical spreads. No naked option selling.
+- Limits: `config.toml`. Virtual capital ₹10 lakh.
+- State: `~/Library/Application Support/PaperDesk/desk.db`. Lessons: `journal/`.
+
+## What paper results will not tell you
+- Stops and targets are checked once per cycle (about 5 minutes), not tick by tick; real moves in between are missed.
+- Fills assume the top of book can absorb the whole order. No queue, impact or rejects.
+- Futures margin is an approximation; mark-to-market cash flows are not modelled.
+- NSE holidays are not listed; stale trade timestamps are what block trading then.
+- Charges are from zerodha.com/charges as read on 2026-12-01.
+- Under 30 closed trades the report refuses to call an edge. Even then, paper flatters reality.

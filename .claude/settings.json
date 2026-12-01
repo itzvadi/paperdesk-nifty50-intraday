@@ -1,0 +1,39 @@
+{
+  "permissions": {
+    "allow": [
+      "mcp__claude_ai_Kite_Zerodha__market",
+      "mcp__claude_ai_Kite_Zerodha__session",
+      "Bash(.venv/bin/paperdesk state)",
+      "Bash(.venv/bin/paperdesk mark)",
+      "Bash(.venv/bin/paperdesk report)",
+      "Bash(.venv/bin/paperdesk submit:*)",
+      "Bash(.venv/bin/paperdesk review:*)",
+      "Bash(date)",
+      "Write(decisions/**)"
+    ],
+    "ask": [
+      "Bash(.venv/bin/paperdesk resume:*)",
+      "Edit(config.toml)",
+      "Write(config.toml)"
+    ],
+    "deny": [
+      "mcp__claude_ai_Kite_Zerodha__orders",
+      "mcp__claude_ai_Kite_Zerodha__gtt",
+      "mcp__claude_ai_Kite_Zerodha__alerts",
+      "mcp__claude_ai_Kite_Zerodha__mutual_funds",
+      "mcp__claude_ai_Kite_Zerodha__portfolio"
+    ]
+  },
+  "hooks": {
+    "PostToolUse": [
+      {
+        "matcher": "mcp__claude_ai_Kite_Zerodha__market",
+        "hooks": [
+          {"type": "command",
+           "command": "\"$CLAUDE_PROJECT_DIR/.venv/bin/python\" \"$CLAUDE_PROJECT_DIR/.claude/hooks/capture_market.py\"",
+           "timeout": 20}
+        ]
+      }
+    ]
+  }
+}
