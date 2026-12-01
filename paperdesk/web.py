@@ -44,6 +44,12 @@ def describe(structure: str, underlying: str, horizon: str, legs: list[dict]) ->
     return {"product": product, "side": side, "horizon": horizon.capitalize(), "name": underlying}
 
 
+def touch(q: dict, sign: int) -> float:
+    """The price a position would exit against: bid for a long, ask for a short; the last trade if that side is empty."""
+    price = q["bid"] if sign > 0 else q["ask"]
+    return price if price > 0 else q["last"]
+
+
 def reward_risk(desk, p, legs: list[dict]) -> dict:
     """Stop and target as prices (a spread: net premium) and what each would pay after charges."""
     spread, qty = p["structure"] == "SPREAD", p["qty"]
@@ -86,7 +92,7 @@ def book(desk, quotes: dict, since: str, hidden: set = frozenset()) -> tuple[lis
             q = quotes.get(x["symbol"])
             if is_open and q:
                 slip = desk._slip(x["kind"])
-                mark = round(q["bid"] * (1 - slip) if sign > 0 else q["ask"] * (1 + slip), 2)
+                mark = round(touch(q, sign) * (1 - sign * slip), 2)
             else:
                 mark = exit_price
             rows.append({"trade": p["id"], "product": product, "instrument": name, "open": is_open,
@@ -99,7 +105,7 @@ def book(desk, quotes: dict, since: str, hidden: set = frozenset()) -> tuple[lis
             elif all(quotes.get(x["symbol"]) for x in legs):
                 for x in legs:
                     q, slip = quotes[x["symbol"]], desk._slip(x["kind"])
-                    x["exit"] = round(q["bid"] * (1 - slip) if x["sign"] > 0 else q["ask"] * (1 + slip), 2)
+                    x["exit"] = round(touch(q, x["sign"]) * (1 - x["sign"] * slip), 2)
                 charges += p["entry_costs"] + desk._costs(legs, p["qty"], "exit")
     return rows, round(charges, 2), sorted(fills, key=lambda f: f["ts"], reverse=True)  # newest first, legs in order
 
@@ -150,9 +156,9 @@ def snapshot(desk) -> dict:
             for leg, q in zip(legs, known):
                 # same exit formula as the engine, on the last price seen even if it is old
                 slip = desk._slip(leg["kind"])
-                leg["exit"] = round(q["bid"] * (1 - slip) if leg["sign"] > 0 else q["ask"] * (1 + slip), 2)
+                leg["exit"] = round(touch(q, leg["sign"]) * (1 - leg["sign"] * slip), 2)
             for leg, q in zip(legs, known):
-                leg["seen"] = q["bid"] if leg["sign"] > 0 else q["ask"]
+                leg["seen"] = touch(q, leg["sign"])
             row["last"] = desk._value(legs, "seen")
             row["open_pnl"] = desk._net_if_closed(p, legs)
             row["age_seconds"] = max(_age(now, q["ts"]) for q in known)

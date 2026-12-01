@@ -189,3 +189,13 @@ def test_history_rows_carry_everything_needed_for_a_breakdown(desk, feed, clock)
     c = web.snapshot(desk)["closed"][0]
     assert c["gross"] == pytest.approx(c["net"] + c["costs"])
     assert (c["stop"], c["target"], c["rationale"], c["minutes"]) == (80, 140, "r", 14)
+
+
+def test_an_after_close_quote_without_bid_or_ask_is_valued_at_the_last_price(desk, feed):
+    feed(ce1=(99.9, 100.0))
+    submit(desk, buy_option())
+    feed(ce1=(0, 0, 105.0))
+    s = web.snapshot(desk)
+    p = s["positions"][0]
+    assert p["last"] == 105.0 and 0 < p["open_pnl"] < 5 * 260 * 2 and s["day_pnl"] == p["open_pnl"]
+    assert s["book"][0]["exit"] == pytest.approx(105 * 0.999, abs=0.01)
