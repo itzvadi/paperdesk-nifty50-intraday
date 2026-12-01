@@ -46,3 +46,13 @@ def test_server_is_read_only_and_refuses_foreign_hosts(desk):
     finally:
         server.shutdown()
         server.server_close()
+
+
+def test_snapshot_reports_how_much_of_each_limit_is_used(desk, feed):
+    feed(ce1=(99.9, 100.0))
+    submit(desk, buy_option())
+    lim = {x["name"]: x for x in web.snapshot(desk)["limits"]}
+    assert lim["Open risk"]["limit"] == 40_000 and 0 < lim["Open risk"]["used"] <= 10_000
+    assert lim["Open positions"] == {"name": "Open positions", "used": 1, "limit": 4, "unit": ""}
+    assert lim["Entries today"]["used"] == 1
+    assert lim["Daily loss"]["limit"] == 30_000 and lim["Daily loss"]["used"] > 0

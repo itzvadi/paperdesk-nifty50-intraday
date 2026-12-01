@@ -57,7 +57,16 @@ def snapshot(desk) -> dict:
     day, week = desk._pnl()
     market = {name: {"last": q["last"], "age_seconds": _age(now, q["ts"])}
               for name, q in quotes.items() if name.startswith("NSE:")}
-    return {"time": now.isoformat(timespec="seconds"), "capital": desk.cfg["account"]["capital"],
+    r, cap = desk.cfg["risk"], desk.cfg["account"]["capital"]
+    pct = lambda key: round(cap * r[key] / 100)  # noqa: E731
+    entries = desk.db.execute("SELECT COUNT(*) FROM positions WHERE opened_at>=?", (now.date().isoformat(),)).fetchone()[0]
+    limits = [{"name": n, "used": u, "limit": m, "unit": unit} for n, u, m, unit in (
+        ("Open risk", round(sum(p["risk"] for p in positions)), pct("max_open_risk_pct"), "rs"),
+        ("Daily loss", round(max(0, -day)), pct("daily_loss_limit_pct"), "rs"),
+        ("Weekly loss", round(max(0, -week)), pct("weekly_loss_limit_pct"), "rs"),
+        ("Open positions", len(positions), r["max_positions"], ""),
+        ("Entries today", entries, r["max_entries_per_day"], ""))]
+    return {"limits": limits, "time": now.isoformat(timespec="seconds"), "capital": desk.cfg["account"]["capital"],
             "halted": halt.read_text() if halt.exists() else None, "day_pnl": round(day, 2), "week_pnl": round(week, 2),
             "market": market, "positions": positions, "closed": closed[::-1], "equity": equity, "report": report,
             "decisions": decisions, "nifty": nifty[::-1],

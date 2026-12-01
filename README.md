@@ -12,7 +12,7 @@ Then in Claude Code: log in to Kite when asked, and start `/loop 10m /trade-loop
 Keep the Mac awake (`caffeinate -dims` in another terminal). Stop new entries: `.venv/bin/paperdesk halt`.
 
 ## Dashboard
-`.venv/bin/paperdesk web` then open http://127.0.0.1:8600. Read-only, this Mac only. It refreshes every 5 seconds,
+`.venv/bin/paperdesk web` then open http://127.0.0.1:8600. Read-only, this Mac only. Views: Overview, Positions, History, Decisions, Pipeline. It refreshes every 5 seconds,
 but prices change only when a trading cycle fetches them.
 
 ## How it works
