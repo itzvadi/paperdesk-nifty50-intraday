@@ -111,6 +111,9 @@ def snapshot(desk) -> dict:
             row["net"] = round(row["net"] + p["net"], 2)
             row["costs"] = round(row["costs"] + p["costs"], 2)
 
+    beat = desk.dir / "watcher.json"
+    watcher_age = _age(now, json.loads(beat.read_text())["ts"]) if beat.exists() else None
+
     halt = desk.dir / "HALT"
     report = desk.report()
     # Display figures use the last price seen. The engine's limit checks are stricter: no fresh quote counts as full risk.
@@ -130,7 +133,7 @@ def snapshot(desk) -> dict:
         ("Weekly loss", round(max(0, -week)), pct("weekly_loss_limit_pct"), "rs"),
         ("Open positions", len(positions), r["max_positions"], ""),
         ("Entries today", entries, r["max_entries_per_day"], ""))]
-    return {"limits": limits, "candles": [dict(b) for b in bars], "levels": levels, "nifty_change_pct": change,
+    return {"limits": limits, "watcher_age_seconds": watcher_age, "candles": [dict(b) for b in bars], "levels": levels, "nifty_change_pct": change,
             "min_sample": MIN_SAMPLE, "days": [days[k] for k in sorted(days, reverse=True)],
             "time": now.isoformat(timespec="seconds"), "capital": desk.cfg["account"]["capital"],
             "halted": halt.read_text() if halt.exists() else None, "day_pnl": round(day, 2), "week_pnl": round(week, 2), "realised": realised, "unrealised": unrealised,

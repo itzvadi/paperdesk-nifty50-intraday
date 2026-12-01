@@ -11,6 +11,10 @@ or the hook during trading. If a rule blocks a trade, record that; do not work a
 
 Run every command as `.venv/bin/paperdesk ...` from the project root.
 
+**Watcher alerts.** `.venv/bin/paperdesk watch`, run under the Monitor tool, prints a line when an equity stop or
+target is touched, a NIFTY level is crossed, square-off time arrives or the feed dies. An alert means "look now",
+nothing more: run this cycle, price from Kite, and let `mark` decide exits. A level touch is not a candle close.
+
 1. **Clock.** `date`. Weekend, holiday or outside 09:15-15:30 IST: say so, run the end-of-day skill if it has
    not run today, and stop the loop.
 2. **State.** `.venv/bin/paperdesk state`. Read `journal/playbook.md` and the `lessons` list in the output.

@@ -11,6 +11,11 @@ cd <this folder> && claude
 Then in Claude Code: log in to Kite when asked, and start `/loop 10m /trade-loop`. After 15:30: `/eod`.
 Keep the Mac awake (`caffeinate -dims` in another terminal). Stop new entries: `.venv/bin/paperdesk halt`.
 
+## Price watcher
+`.venv/bin/paperdesk watch` polls the free Yahoo feed every 10 seconds and prints alerts only (equity stop/target,
+NIFTY levels, square-off, feed down). Run it under Claude Code's Monitor so alerts wake the session. F&O premium
+stops are not watched.
+
 ## Dashboard
 `.venv/bin/paperdesk web` then open http://127.0.0.1:8600. Read-only, this Mac only. Views: Today, Positions, History, Decisions, Pipeline. The NIFTY chart refreshes every 10 seconds from Yahoo
 (unofficial, display only). Fills, stops and decisions use Kite prices fetched each cycle.

@@ -1,4 +1,4 @@
-"""`paperdesk state|submit|mark|review|report|halt|resume|ingest|web`. Output is JSON."""
+"""`paperdesk state|submit|mark|review|report|halt|resume|ingest|web|watch`. Output is JSON."""
 import argparse
 import json
 import os
@@ -7,6 +7,8 @@ import tomllib
 from pathlib import Path
 
 from .engine import Desk
+from .feed import Feed
+from .watch import run as run_watcher
 from .web import make_server
 
 ROOT = Path(__file__).resolve().parents[1]
@@ -35,6 +37,7 @@ def main(argv=None) -> int:
     sub = ap.add_subparsers(dest="cmd", required=True)
     for name in ("screen", "state", "mark", "report", "resume", "ingest"):
         sub.add_parser(name)
+    sub.add_parser("watch").add_argument("--seconds", type=float, default=10)
     sub.add_parser("web").add_argument("--port", type=int, default=8600)
     sub.add_parser("submit").add_argument("file", help="decision JSON file, or - for stdin")
     rv = sub.add_parser("review")
@@ -43,6 +46,8 @@ def main(argv=None) -> int:
     rv.add_argument("--lesson", required=True)
     sub.add_parser("halt").add_argument("reason", nargs="?", default="halted by user")
     a = ap.parse_args(argv)
+    if a.cmd == "watch":
+        run_watcher(open_desk, Feed(), max(10, a.seconds))
     if a.cmd == "web":
         print(f"dashboard on http://127.0.0.1:{a.port}", flush=True)
         make_server(open_desk, a.port).serve_forever()

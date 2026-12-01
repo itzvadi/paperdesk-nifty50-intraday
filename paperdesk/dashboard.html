@@ -118,6 +118,7 @@ dt{font-size:12px;color:var(--mute);margin-top:14px}dd{margin:0;overflow-wrap:an
     <nav id="nav" aria-label="Views"></nav>
     <div class="controls">
       <span id="status" class="mute">connecting</span>
+      <span id="watcher" class="mute"></span>
       <button id="pause" aria-pressed="false">Pause refresh</button>
       <button id="theme">Theme</button>
     </div>
@@ -648,6 +649,12 @@ function header() {
   s.textContent = data.halted ? "Halted: " + data.halted : late ? "No recent decision" : `Decided ${ago(data.last_cycle_age_seconds)}`;
   s.className = (data.halted ? "down" : late ? "warn" : "up");
 }
+function watcherHeader() {
+  const age = data.watcher_age_seconds, on = age != null && age < 60, w = $("watcher");
+  w.textContent = on ? "Price watcher on" : "Price watcher off";
+  w.className = on ? "up" : "warn";
+  w.title = "Free Yahoo watcher. It raises alerts only.";
+}
 function toast(text) { const t = el("div", {class: "toast", role: "status", text}); document.body.append(t); setTimeout(() => t.remove(), 5000); }
 
 async function tick() {
@@ -657,11 +664,12 @@ async function tick() {
     if (!res.ok) throw new Error(await res.text());
     data = await res.json();
     header();
+    watcherHeader();
     if (data.positions.some(p => p.structure === "EQ" && !stock[p.underlying])) liveTick();
     const newest = data.decisions[0] && data.decisions[0].cycle_id;
     if (lastCycle && newest !== lastCycle) toast("New decision logged");
     lastCycle = newest;
-    const sig = JSON.stringify(data, (k, v) => k === "time" || k.endsWith("age_seconds") ? undefined : v);
+    const sig = JSON.stringify(data, (k, v) => k === "time" || k.endsWith("age_seconds") || k === "watcher_age_seconds" ? undefined : v);
     const typing = document.activeElement && document.activeElement.matches("input,select");
     if (!typing && (sig !== signature || Date.now() - renderedAt > 60000)) { signature = sig; render(); }
   } catch (e) {
