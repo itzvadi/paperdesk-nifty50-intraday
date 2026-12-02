@@ -1,4 +1,6 @@
-import json, os, sys
+import json
+import os
+import sys
 from pathlib import Path
 from paperdesk import replay, watchlist
 root = Path(__file__).resolve().parent
