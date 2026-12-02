@@ -70,3 +70,9 @@ real charges, 15-minute bars only (entry-bar target skipped, so slightly pessimi
 | entry cutoff 10:00 | 120 | -0.13 | -1.27 |
 | Rs 1 lakh capital | 152 | -0.18 | -2.01 |
 Reading: before slippage the setup is flat; after realistic costs it is negative. No pre-registered variant helps. It fails the production gate.
+
+## Gap ideas on the same year (2026-12-02): `research/run_gaps.py`, `research/gaps-2026-12-02.json`
+Top 3 gaps a day; "go" = trade the break of the first candle with the gap (2R, until 11:30); "fade" = enter at 09:30 open toward the previous close
+after the first candle turned against the gap (stop = its extreme, target = previous close). 12 variants run, so one lucky cell is expected.
+Best: go with gap >= 2%: 61 trades, +0.06R (t 0.7), +0.02R at 0.10% slippage. Fade: -0.19 to -0.53R in every cell; gaps tend to continue.
+Neither passes the gate (>= +0.10R net, t >= 2, >= 500 trades).

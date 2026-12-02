@@ -51,3 +51,16 @@ def test_confirmed_entry_waits_for_a_close_beyond_the_range_and_fills_at_the_nex
     t = run(bars, confirm=True)
     assert t["at"] == "10:00" and t["why"] == "target"
     assert run(bars[:2], confirm=True) is None
+
+
+def test_gap_fade_enters_at_the_next_open_and_targets_the_previous_close():
+    plan = {"side": "SELL", "entry": 102.0, "stop": 103.0, "target": 100.0}
+    hit = replay.fade([bar("09:30", 102, 102.5, 101, 101.2), bar("09:45", 101.2, 101.5, 99.8, 100.1)], plan, 0.0, 1_000_000)
+    assert hit["why"] == "target" and hit["r"] > 1.8
+    stopped = replay.fade([bar("09:30", 102, 103.5, 101.8, 103.2)], plan, 0.0, 1_000_000)
+    assert stopped["why"] == "stop" and stopped["r"] < -1
+
+
+def test_gap_is_open_against_the_previous_close():
+    days = {"2026-06-01": [bar("15:15", 100, 101, 99, 100, "2026-06-01")], "2026-06-02": [bar("09:15", 102, 103, 101.5, 102.5, "2026-06-02")]}
+    assert replay.gap(days, "2026-06-02") == 2.0
