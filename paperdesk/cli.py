@@ -55,6 +55,10 @@ def main(argv=None) -> int:
     sub.add_parser("lessons")
     sub.add_parser("watchlist", help="build, or show, today's relative-volume list").add_argument("--show", action="store_true")
     sub.add_parser("history-needed", help="stocks whose 15-minute history for today is not stored")
+    lh = sub.add_parser("load-history", help="store candles from a saved Kite historical reply file")
+    lh.add_argument("file")
+    lh.add_argument("--token", type=int, required=True)
+    lh.add_argument("--interval", required=True)
     sub.add_parser("technicals", help="factors and pivots from stored Kite candles").add_argument("token", type=int)
     sub.add_parser("halt").add_argument("reason", nargs="?", default="halted by user")
     a = ap.parse_args(argv)
@@ -108,6 +112,11 @@ def main(argv=None) -> int:
             out = technicals.summary(rows("15minute"), rows("day"))
         elif a.cmd == "watchlist":
             out = desk.watchlist() if a.show else desk.build_watchlist()
+        elif a.cmd == "load-history":
+            out = desk.ingest(json.loads(Path(a.file).read_text()),
+                              {"mode": "historical", "instrument_token": a.token, "interval": a.interval})
+            if not out["candles"]:
+                raise ValueError("no candles found in that file")
         elif a.cmd == "history-needed":
             out = desk.history_needed()
         elif a.cmd == "lessons":

@@ -8,8 +8,8 @@ capital = 1000000              # virtual rupees; large enough for one index futu
 [risk]
 risk_per_trade_pct = 1.0       # loss at stop (spread: max loss) incl. estimated charges
 max_open_risk_pct = 8.0        # user, 2026-12-01: use the full virtual capital to learn (was 4)
-max_positions = 10             # was 4
-max_entries_per_day = 20       # was 6
+max_positions = 3              # user, 2026-12-02: match the strategy (was 10)
+max_entries_per_day = 3        # user, 2026-12-02: match the strategy (was 20)
 daily_loss_limit_pct = 3.0     # realised today + open P&L; blocks new entries
 weekly_loss_limit_pct = 6.0
 max_option_premium_pct = 3.0   # premium paid for a long option (a stop can be gapped through)
