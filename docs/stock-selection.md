@@ -76,3 +76,13 @@ Top 3 gaps a day; "go" = trade the break of the first candle with the gap (2R, u
 after the first candle turned against the gap (stop = its extreme, target = previous close). 12 variants run, so one lucky cell is expected.
 Best: go with gap >= 2%: 61 trades, +0.06R (t 0.7), +0.02R at 0.10% slippage. Fade: -0.19 to -0.53R in every cell; gaps tend to continue.
 Neither passes the gate (>= +0.10R net, t >= 2, >= 500 trades).
+
+## Next 50 research replay (2026-12-02, research only, no paper trading on it)
+`research/run_next50.py`, `research/run_days.py`, `research/next50-2026-12-02.json`. 34 liquid names from the tier after the Nifty 50 (approximate list, not the
+official constituents; VEDL excluded for a 21% overnight break). Same rules, same costs, tight-spread assumption (optimistic for these names).
+| Universe | Trades | Avg R @0.05% | Avg R @0.10% | Days with a list |
+|---|---|---|---|---|
+| Nifty 50 | 152 | -0.12 | -0.25 | 53% |
+| Next names only | 50 | -0.19 | -0.32 | 22% |
+| Combined | 197 | -0.14 | -0.26 | 61% |
+Reading: adding the next tier gives a few more days with a list but a worse edge. Live desk stays Nifty 50 only (user decision 2026-12-02).

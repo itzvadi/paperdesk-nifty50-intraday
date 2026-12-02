@@ -1,4 +1,5 @@
-import json, os, statistics as st
+import json
+import os
 from pathlib import Path
 from paperdesk import replay
 root = Path(__file__).resolve().parent
@@ -16,7 +17,6 @@ for frac in (0.20, 0.50, 1.00):
     for slip in (0.0005, 0.0):
         v = {"x": {"slip": slip, "target_r": 2.0, "cutoff": "11:30", "capital": 30_000}}
         # collect trades by running through run() internals
-        import types
         res = replay.run(stocks, nifty, v)
         by = res["variants"]["x"]
         print(frac, slip, {k: by[k] for k in ("trades", "avg_r", "t", "win_pct", "net_rs")})
