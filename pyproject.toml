@@ -5,7 +5,7 @@ build-backend = "setuptools.build_meta"
 [project]
 name = "paperdesk"
 version = "0.1.0"
-description = "Claude-assisted paper trading desk for NSE. Paper only: there is no real-order code."
+description = "Claude-assisted equity intraday paper trading desk for NSE. Paper only: there is no real-order code."
 requires-python = ">=3.12"
 dependencies = ["pydantic>=2.7"]
 

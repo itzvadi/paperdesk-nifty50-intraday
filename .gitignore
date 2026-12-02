@@ -9,3 +9,6 @@ __pycache__/
 *.db-*
 .claude/settings.local.json
 backups/
+backups/
+journal/lessons.md
+*.tar.gz

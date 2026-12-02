@@ -24,17 +24,20 @@ NIFTY levels, square-off, feed down). Run it under Claude Code's Monitor so aler
 (unofficial, display only). Fills, stops and decisions use Kite prices fetched each cycle.
 
 ## How it works
-Kite connector (free, read-only here) -> PostToolUse hook -> desk database -> `state` -> Claude's JSON
-proposal -> schema check -> risk rules and sizing -> simulated fill -> exits -> mandatory review -> lessons.
+Kite connector (free, read-only here) -> PostToolUse hook -> desk database -> 09:30 relative-volume watchlist ->
+Claude's JSON proposal (setup `orb15` only) -> schema check -> risk rules and sizing -> simulated fill -> exits ->
+mandatory review -> lessons. Selection rules and their evidence: `docs/stock-selection.md`.
 
 - Allowed: cash equity intraday, long or short, every order with a stop and target.
-- Limits: `config.toml`. Virtual capital ₹10 lakh.
-- State: `~/Library/Application Support/PaperDesk/desk.db`. Lessons: `journal/`.
+- Limits: `config.toml`. Virtual capital Rs 10 lakh.
+- State: `~/Library/Application Support/PaperDesk/desk.db`. Notes that are not code (`decisions/`, `backups/`,
+  `journal/lessons.md`) are git-ignored.
+- The engine still contains switched-off F&O code, to be removed before this folder is published.
 
 ## What paper results will not tell you
 - Stops and targets are checked once per cycle (about 10 minutes), not tick by tick; real moves in between are missed.
 - Fills assume the top of book can absorb the whole order. No queue, impact or rejects.
-- F&O code remains in the repository but is switched off. Backup from before: `backups/2026-12-01-with-fno/`, git tag `backup-with-fno-2026-12-01`.
+- Backup of the state before F&O was switched off: `backups/2026-12-01-with-fno/`, git tag `backup-with-fno-2026-12-01`.
 - NSE holidays are not listed; stale trade timestamps are what block trading then.
 - Charges are from zerodha.com/charges as read on 2026-12-01.
 - Under 30 closed trades the report refuses to call an edge. Even then, paper flatters reality.
