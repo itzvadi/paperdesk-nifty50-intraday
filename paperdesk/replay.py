@@ -14,23 +14,35 @@ from .costs import leg_cost
 TIGHT = {"bid": 100.0, "ask": 100.0}
 
 
-def simulate(plan: dict, bars: list[dict], slip: float, target_r: float | None, cutoff: str, capital: float) -> dict | None:
+def simulate(plan: dict, bars: list[dict], slip: float, target_r: float | None, cutoff: str, capital: float, confirm: bool = False) -> dict | None:
     """One day's 15-minute bars. Returns the trade, or None if the range never broke before the cutoff."""
     sign = 1 if plan["side"] == "BUY" else -1
     level = plan["or_high"] if sign > 0 else plan["or_low"]
     distance = abs(level - plan["stop"])
     target = level + sign * target_r * distance if target_r else None
     entry = at = None
+    armed = False
     for x in bars:
         clock = x["ts"][11:16]
         if entry is None:
             if clock >= cutoff:
                 return None
-            if clock < "09:30" or not (x["high"] > level if sign > 0 else x["low"] < level):
+            if clock < "09:30":
                 continue
-            entry = (max(level, x["open"]) if sign > 0 else min(level, x["open"])) * (1 + sign * slip)
-            at = clock
-            fresh = True
+            if confirm:
+                if armed:
+                    entry, at = x["open"] * (1 + sign * slip), clock
+                    fresh = False
+                    armed = False
+                else:
+                    armed = x["close"] > level if sign > 0 else x["close"] < level
+                    continue
+            elif not (x["high"] > level if sign > 0 else x["low"] < level):
+                continue
+            else:
+                entry = (max(level, x["open"]) if sign > 0 else min(level, x["open"])) * (1 + sign * slip)
+                at = clock
+                fresh = True
         else:
             fresh = False
         if clock >= "15:15" and not fresh:
@@ -92,7 +104,7 @@ def run(stocks: dict, nifty: dict, variants: dict[str, dict]) -> dict:
             for r in listed:
                 if v.get("regime") and first and (first["close"] > first["open"]) != (r["side"] == "BUY"):
                     continue
-                t = simulate(r, by[r["symbol"]][day], v["slip"], v["target_r"], v["cutoff"], v["capital"])
+                t = simulate(r, by[r["symbol"]][day], v["slip"], v["target_r"], v["cutoff"], v["capital"], v.get("confirm", False))
                 if t:
                     trades.append({**t, "day": day, "symbol": r["symbol"]})
             results[name] += sorted(trades, key=lambda t: t["at"])[:watchlist.RULES["max_per_day"]]

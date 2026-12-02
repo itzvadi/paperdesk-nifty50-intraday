@@ -44,3 +44,10 @@ def test_summary_reports_t_statistic_and_each_year():
             {"r": 0.4, "net": 4, "day": "2026-01-02", "why": "target"}]
     s = replay.summarise(rows)
     assert s["trades"] == 3 and set(s["by_year"]) == {"2025", "2026"} and "t" in s
+
+
+def test_confirmed_entry_waits_for_a_close_beyond_the_range_and_fills_at_the_next_open():
+    bars = [bar("09:30", 100, 100.6, 99.8, 99.9), bar("09:45", 99.9, 100.8, 99.9, 100.5), bar("10:00", 100.6, 102.5, 100.4, 102.2)]
+    t = run(bars, confirm=True)
+    assert t["at"] == "10:00" and t["why"] == "target"
+    assert run(bars[:2], confirm=True) is None
