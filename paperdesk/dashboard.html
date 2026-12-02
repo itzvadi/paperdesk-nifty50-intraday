@@ -5,982 +5,306 @@
 <meta name="viewport" content="width=device-width,initial-scale=1">
 <title>SV Investments and Trading</title>
 <style>
-/* Design plan
-   Subject: an intraday equity desk watched by its owner. Job: is it alive, what is it waiting for, is it making money.
-   Colour: paper #F2F4F7, ink #122033, cobalt #1F4FD8 (navigation), jade #0A7D63 / oxblood #B3343F (up/down),
-           saffron #C77700 used ONLY for the levels Claude is waiting for.
-   Type: DIN Alternate for prices (instrument lettering), Avenir Next for words. Both ship with macOS and iOS.
-   Layout: left aligned. Quote line, then the tape (candles + levels) with the waiting list beside it, then flat
-           sections separated by rules and space. The tape is the one memorable thing; everything else stays quiet. */
-:root{--paper:#f2f4f7;--sheet:#fff;--ink:#122033;--mute:#47546a;--rule:#d9dee7;--cobalt:#1f4fd8;--wash:#e9eefc;
---up:#0a7d63;--down:#b3343f;--level:#c77700;--level-ink:#8a5200;
---words:"Avenir Next",Avenir,-apple-system,BlinkMacSystemFont,sans-serif;--figures:"DIN Alternate","Avenir Next",-apple-system,sans-serif}
-:root[data-theme=dark]{--paper:#111827;--sheet:#182132;--ink:#e6ebf4;--mute:#9aa7bb;--rule:#2b3750;--cobalt:#7ea0ff;--wash:#22304f;
---up:#3fc6a2;--down:#ff7d86;--level:#f0a32f;--level-ink:#ffc15e;color-scheme:dark}
+/* Design brief (Opus advisor, 2026-12-02): one question per mode, answered in the top third in large type.
+   Pre-open: is everything ready?  Live: what am I waiting for, what is open, how much risk is left?
+   Review: what did the day teach, how far are we from enough evidence?
+   Two type sizes for figures (hero 40px, normal 15px), R as the main unit, rupees second, tabular numbers. */
+:root{--bg:#f6f7f9;--card:#fff;--ink:#14202e;--mute:#5b6779;--line:#e1e5ec;--accent:#1d4ed8;--wash:#eef2ff;
+--up:#0b7a5e;--up-bg:#e3f4ee;--down:#b42335;--down-bg:#fbe9ec;--wait:#8a5a00;--wait-bg:#fdf3dc;
+--ui:-apple-system,BlinkMacSystemFont,"Segoe UI",Roboto,sans-serif}
+@media (prefers-color-scheme:dark){:root:not([data-theme=light]){--bg:#0e141d;--card:#161e2b;--ink:#e8edf5;--mute:#98a4b8;--line:#263246;
+--accent:#8fb0ff;--wash:#1d2a45;--up:#46c9a4;--up-bg:#12332b;--down:#ff808e;--down-bg:#3a1b22;--wait:#f3b24a;--wait-bg:#3a2c10;color-scheme:dark}}
+:root[data-theme=dark]{--bg:#0e141d;--card:#161e2b;--ink:#e8edf5;--mute:#98a4b8;--line:#263246;
+--accent:#8fb0ff;--wash:#1d2a45;--up:#46c9a4;--up-bg:#12332b;--down:#ff808e;--down-bg:#3a1b22;--wait:#f3b24a;--wait-bg:#3a2c10;color-scheme:dark}
 *{box-sizing:border-box}
-body{margin:0;background:var(--paper);color:var(--ink);font:14px/1.5 var(--words);font-variant-numeric:tabular-nums}
-button,input,select{font:inherit;color:inherit}button{cursor:pointer;background:none;border:0;padding:0;text-align:left}
-:focus-visible{outline:2px solid var(--cobalt);outline-offset:2px}
-.wrap{max-width:1280px;margin:0 auto;padding:0 max(18px,env(safe-area-inset-left)) 48px}
-header{position:sticky;top:0;z-index:4;background:var(--paper);border-bottom:1px solid var(--rule)}
-.bar{display:flex;flex-wrap:wrap;gap:6px 26px;align-items:center;padding-block:10px}
-.brand{font-weight:700;font-size:17px}
-nav{display:flex;gap:2px;overflow-x:auto;flex:1 1 380px}
-nav button{padding:6px 12px;border-radius:6px;color:var(--mute);white-space:nowrap}
-nav button:hover{color:var(--ink);background:var(--wash)}
-nav button[aria-current=page]{color:var(--ink);font-weight:600;box-shadow:inset 0 -2px 0 var(--cobalt);border-radius:0}
-.controls{display:flex;gap:14px;align-items:center;font-size:13px}
-.controls button{color:var(--mute)}.controls button:hover{color:var(--ink)}
-#status::before{content:"";display:inline-block;width:8px;height:8px;border-radius:50%;background:currentColor;margin-right:7px}
-h1{position:absolute;width:1px;height:1px;overflow:hidden;clip-path:inset(50%)}
-h2{font-size:15px;font-weight:600;margin:0 0 10px}
-.up{color:var(--up)}.down{color:var(--down)}.warn{color:var(--level-ink)}.mute{color:var(--mute)}.small{font-size:13px}
-.fig{font-family:var(--figures);letter-spacing:.005em}
-.quotes{display:flex;flex-wrap:wrap;gap:10px 44px;align-items:flex-end;padding-block:20px 12px}
-.quotes .lead .fig{font-size:52px;line-height:1}
-.quotes .fig{font-size:24px;line-height:1.15;display:block}
-.quotes .day{margin-left:auto;text-align:right}
-.tape{display:grid;grid-template-columns:minmax(0,1fr) 270px;background:var(--sheet);border:1px solid var(--rule);border-radius:10px;overflow:hidden}
-.plot{position:relative;height:380px;margin:14px 78px 30px 12px;touch-action:pan-y}
-.plot svg{position:absolute;inset:0;width:100%;height:100%;overflow:visible}
-.axis{position:absolute;left:calc(100% + 8px);transform:translateY(-50%);font:12px var(--figures);color:var(--mute);white-space:nowrap}
-.axis.level{color:var(--level-ink);font-weight:700}
-.axis.now{background:var(--ink);color:var(--sheet);border-radius:3px;padding:0 5px}
-.time{position:absolute;top:calc(100% + 6px);transform:translateX(-50%);font:12px var(--figures);color:var(--mute)}
-.tip{position:absolute;top:0;pointer-events:none;background:var(--ink);color:var(--sheet);border-radius:6px;padding:6px 9px;font-size:12px;white-space:pre;z-index:2}
-.wait{border-left:1px solid var(--rule);padding:16px}
-.wait button,.waitrow{display:block;width:100%;padding:11px 0;border-top:1px solid var(--rule)}
-.wait .fig{font-size:22px;color:var(--level-ink)}
-.row{display:flex;justify-content:space-between;gap:12px;align-items:baseline}
-.cols{display:grid;grid-template-columns:minmax(0,1.6fr) minmax(0,1fr);gap:36px;margin-top:30px}
-.timeline{border-left:2px solid var(--rule);margin-left:6px}
-.item{display:block;width:100%;position:relative;padding:0 0 18px 20px}
-.item::before{content:"";position:absolute;left:-7px;top:5px;width:12px;height:12px;border-radius:50%;background:var(--sheet);border:2px solid var(--mute)}
-.item.traded::before{background:var(--cobalt);border-color:var(--cobalt)}.item.rejected::before{border-color:var(--level);background:var(--level)}
-.item:hover .clamp{color:var(--cobalt)}
-.clamp{display:-webkit-box;-webkit-line-clamp:2;-webkit-box-orient:vertical;overflow:hidden;max-width:74ch}
-.dec{background:var(--sheet);border:1px solid var(--rule);border-left:4px solid var(--rule);border-radius:10px;padding:14px 18px;margin-bottom:14px}
-.dec.traded{border-left-color:var(--cobalt)}.dec.rejected{border-left-color:var(--level)}
-.dec .at{font-size:22px;margin-right:8px}.dec .mview{color:var(--mute);margin:8px 0 12px;max-width:90ch}
-.dec .act{margin-top:8px;padding:7px 11px;border-radius:6px;background:var(--wash);font-weight:600}.dec .act.no{background:transparent;border:1px solid var(--level);color:var(--level-ink)}
-.sides{display:grid;grid-template-columns:repeat(auto-fit,minmax(290px,1fr));gap:12px 28px;border-top:1px solid var(--rule);padding-top:10px}
-.sides h3{font-size:13px;margin:0 0 6px}.sides ul{list-style:none;margin:0;padding:0}.sides li{margin-bottom:7px}.sides li .badge{font-weight:600;margin-right:7px}
-.dlist{background:var(--sheet);border:1px solid var(--rule);border-radius:10px}
-.drow{display:grid;grid-template-columns:110px minmax(110px,1fr) minmax(200px,2fr) 40px;gap:10px;width:100%;min-width:640px;align-items:center;padding:9px 14px;border-bottom:1px solid var(--rule)}
-button.drow:hover{background:var(--wash)}.drow.head{color:var(--mute);font-size:12px}.drow.rejected{box-shadow:inset 3px 0 0 var(--level)}.drow.traded{box-shadow:inset 3px 0 0 var(--cobalt)}
-.dlist .dec{margin:8px 14px 12px}
-.hero{display:flex;flex-wrap:wrap;gap:4px 16px;align-items:baseline;margin-bottom:10px}.hero .fig{font-size:42px;line-height:1.1}
-.gates{display:flex;flex-wrap:wrap;gap:8px;margin-bottom:18px}
-.gate{display:inline-flex;gap:8px;background:var(--sheet);border:1px solid var(--rule);border-radius:999px;padding:4px 12px;font-size:13px}
-.gate.near{border-color:var(--level);color:var(--level-ink)}.gate.full{border-color:var(--down);color:var(--down)}
-.strip{display:flex;flex-wrap:wrap;gap:6px 26px;justify-content:flex-end;padding:10px 14px}
-.wrapcells td{white-space:normal}.wrapcells tbody tr{cursor:default}
-.ladder{background:var(--sheet);border:1px solid var(--rule);border-radius:10px;max-width:520px;overflow:hidden}
-.rung{display:grid;grid-template-columns:1fr 110px 80px;gap:10px;padding:7px 16px;border-bottom:1px solid var(--rule)}.rung .fig{font-size:18px;text-align:right}.rung span:last-child{text-align:right}
-.rung.now{background:var(--ink);color:var(--sheet)}.rung.up b{color:var(--up)}.rung.down b{color:var(--down)}
-.kite td.why{white-space:normal;min-width:200px;max-width:320px}
-.meter{height:6px;background:var(--rule);margin:3px 0 12px}.meter i{display:block;height:100%;background:var(--cobalt)}.meter i.hot{background:var(--down)}
-.score{display:grid;grid-template-columns:repeat(15,1fr);gap:4px;margin:8px 0}
-.score i{aspect-ratio:1;border:1px solid var(--rule);border-radius:2px}.score i.w{background:var(--up);border-color:var(--up)}.score i.l{background:var(--down);border-color:var(--down)}
-.stats{display:flex;flex-wrap:wrap;gap:10px 30px;margin:8px 0 26px}.stats .fig{font-size:22px;display:block}
-.block{margin-top:24px}
-.chart{position:relative}.chart svg{display:block;width:100%;height:190px;overflow:visible}
-.chart .tip{top:auto;transform:translate(-50%,-130%)}
-.empty{padding:26px 0;color:var(--mute)}
+body{margin:0;background:var(--bg);color:var(--ink);font:15px/1.45 var(--ui);font-variant-numeric:tabular-nums}
+button{font:inherit;color:inherit;background:none;border:0;cursor:pointer;padding:0}
+:focus-visible{outline:2px solid var(--accent);outline-offset:2px}
+.wrap{max-width:1100px;margin:0 auto;padding:0 max(16px,env(safe-area-inset-left))}
+header{background:var(--card);border-bottom:1px solid var(--line);position:sticky;top:0;z-index:3}
+.bar{display:flex;flex-wrap:wrap;align-items:center;gap:8px 20px;padding-block:10px}
+.brand{font-weight:700}
+.modes{display:flex;gap:2px;background:var(--bg);border:1px solid var(--line);border-radius:8px;padding:2px}
+.modes button{padding:5px 14px;border-radius:6px;color:var(--mute)}
+.modes button[aria-pressed=true]{background:var(--card);color:var(--ink);font-weight:600;box-shadow:0 0 0 1px var(--line)}
+.right{margin-left:auto;display:flex;gap:14px;align-items:center;color:var(--mute);font-size:13px}
+.dot{display:inline-block;width:9px;height:9px;border-radius:50%;background:var(--mute);margin-right:6px}
+.dot.ok{background:var(--up)}.dot.bad{background:var(--down)}
+main{padding-block:20px 60px}
+h1,h2{margin:0}
+h2{font-size:13px;font-weight:600;color:var(--mute);text-transform:uppercase;letter-spacing:.05em;margin:28px 0 10px}
+.status{font-size:17px;margin-bottom:18px}
+.hero{display:flex;flex-wrap:wrap;gap:6px 36px;align-items:flex-end;margin-bottom:6px}
+.hero .big{font-size:40px;font-weight:600;line-height:1.1}
+.hero .lbl{display:block;font-size:13px;color:var(--mute);font-weight:400}
+.up{color:var(--up)}.down{color:var(--down)}.mute{color:var(--mute)}.wait{color:var(--wait)}
+.grid{display:grid;grid-template-columns:repeat(auto-fill,minmax(310px,1fr));gap:12px}
+.card{background:var(--card);border:1px solid var(--line);border-radius:12px;padding:14px 16px;min-width:0}
+.card.go{border-color:var(--up);background:var(--up-bg)}
+.card.dead{opacity:.6}
+.top{display:flex;justify-content:space-between;align-items:baseline;gap:8px}
+.sym{font-size:18px;font-weight:700}
+.pill{display:inline-block;font-size:12px;font-weight:600;border-radius:999px;padding:2px 10px;background:var(--wash);color:var(--accent)}
+.pill.up{background:var(--up-bg);color:var(--up)}.pill.down{background:var(--down-bg);color:var(--down)}.pill.wait{background:var(--wait-bg);color:var(--wait)}
+.dist{font-size:26px;font-weight:600;margin:6px 0 2px}
+.kv{display:grid;grid-template-columns:repeat(4,1fr);gap:6px;font-size:13px;margin-top:8px}
+.kv span{display:block;color:var(--mute);font-size:12px}
+.kv b{font-weight:600;font-size:15px}
+.meter{height:8px;border-radius:4px;background:var(--line);overflow:hidden;margin:6px 0 2px}
+.meter i{display:block;height:100%;background:var(--accent)}.meter i.hot{background:var(--down)}
+.limits{display:grid;grid-template-columns:repeat(auto-fit,minmax(200px,1fr));gap:12px}
+.row{display:flex;justify-content:space-between;gap:10px;align-items:baseline}
+.empty{background:var(--card);border:1px dashed var(--line);border-radius:12px;padding:18px;color:var(--mute)}
+table{width:100%;border-collapse:collapse;background:var(--card);border:1px solid var(--line);border-radius:12px;overflow:hidden}
+th,td{padding:9px 12px;text-align:right;border-bottom:1px solid var(--line);white-space:nowrap}
+th:first-child,td:first-child,th.l,td.l{text-align:left}
+th{font-size:12px;font-weight:600;color:var(--mute)}
+tr:last-child td{border-bottom:0}
 .scroll{overflow-x:auto}
-table{width:100%;border-collapse:collapse}th,td{text-align:left;padding:10px 12px 10px 0;border-bottom:1px solid var(--rule);white-space:nowrap}
-th{font-size:12px;color:var(--mute);font-weight:600}th button{color:inherit;font-weight:600}
-tbody tr{cursor:pointer}tbody tr:hover{background:var(--wash)}
-.filters{display:flex;gap:10px;flex-wrap:wrap;margin-bottom:18px}
-.filters input,.filters select{background:var(--sheet);border:1px solid var(--rule);border-radius:6px;padding:7px 11px}
-.filters input{flex:1 1 240px}
-.position{display:block;width:100%;padding:16px 0;border-bottom:1px solid var(--rule)}
-.track{position:relative;height:4px;background:var(--rule);margin:12px 0 6px}
-.track i{position:absolute;top:-6px;width:3px;height:16px;background:var(--cobalt);transform:translateX(-50%)}
-.hbar{display:grid;grid-template-columns:130px 1fr 80px;gap:10px;align-items:center;margin:8px 0}.hbar div{height:10px;min-width:2px}
-.flow{list-style:none;padding:0;display:grid;grid-template-columns:repeat(auto-fit,minmax(145px,1fr));margin:0 0 20px}
-.flow button{width:100%;height:100%;padding:14px 12px 12px 0;border-top:3px solid var(--rule)}
-.flow button[aria-pressed=true]{border-top-color:var(--cobalt)}.flow b{display:block}
-dialog{margin:0 0 0 auto;height:100vh;max-height:100vh;width:min(440px,100%);border:0;border-left:1px solid var(--rule);background:var(--sheet);color:var(--ink);padding:22px}
-dialog::backdrop{background:rgba(10,18,32,.45)}
-dt{font-size:12px;color:var(--mute);margin-top:14px}dd{margin:0;overflow-wrap:anywhere}
-.toast{position:fixed;right:18px;bottom:18px;background:var(--ink);color:var(--sheet);padding:10px 14px;border-radius:8px;z-index:9}
-.page{padding-top:22px}
-@media (max-width:860px){.tape,.cols{grid-template-columns:1fr}.wait{border-left:0;border-top:1px solid var(--rule)}.plot{height:260px;margin-right:62px}
-.quotes .lead .fig{font-size:38px}.quotes .day{margin-left:0;text-align:left}}
-@media (prefers-reduced-motion:no-preference){dialog[open]{animation:in .18s ease-out}@keyframes in{from{transform:translateX(24px)}}.meter i{transition:width .3s}}
-.chartbar{display:flex;flex-wrap:wrap;gap:8px 18px;justify-content:space-between;align-items:center;margin-bottom:8px}
-.chartbar select{background:var(--sheet);border:1px solid var(--rule);border-radius:6px;padding:5px 9px}
-.tabs{display:flex;gap:4px;margin:22px 0 16px;border-bottom:1px solid var(--rule)}
-.tabs button{padding:7px 14px;color:var(--mute)}.tabs button[aria-pressed=true]{color:var(--ink);font-weight:600;box-shadow:inset 0 -2px 0 var(--cobalt)}
-.arch{overflow-x:auto;background:var(--sheet);border:1px solid var(--rule);border-radius:10px;padding:10px}
-.arch svg{display:block;width:100%;min-width:880px;height:auto}
-.node{cursor:pointer}.node rect{fill:var(--sheet);stroke:var(--cobalt);stroke-width:1.5}.node.planned rect{stroke:var(--mute);stroke-dasharray:5 4}
-.node.you rect{stroke:var(--level);stroke-width:2.5}.node[aria-pressed=true] rect{fill:var(--wash)}
-.node text{fill:var(--ink);font:600 13px var(--words)}.node text.sub{fill:var(--mute);font:11px var(--words)}
-.edge{fill:none;stroke:var(--mute);stroke-width:1.3}.elabel{fill:var(--mute);font:11px var(--words)}
-.zone{fill:none;stroke:var(--rule);stroke-width:1}
-.badge{display:inline-block;font-size:12px;border:1px solid var(--rule);border-radius:4px;padding:1px 7px;margin-right:5px;white-space:nowrap}
-.badge.eq{border-color:var(--cobalt);color:var(--cobalt)}.badge.fo{border-color:var(--level);color:var(--level-ink)}
-.badge.long{color:var(--up);border-color:var(--up)}.badge.short{color:var(--down);border-color:var(--down)}
-.trade{background:var(--sheet);border:1px solid var(--rule);border-radius:10px;padding:14px 16px;margin-bottom:18px}
-.trade .plot{height:340px;margin:14px 128px 30px 0}
-.facts{display:flex;flex-wrap:wrap;gap:6px 26px;margin-top:8px}.facts .fig{font-size:20px;display:block}
-.key{display:flex;flex-wrap:wrap;gap:4px 16px;font-size:12px;color:var(--mute)}.key i{display:inline-block;width:16px;border-top:2px solid;margin-right:5px;vertical-align:middle}
-@media (max-width:860px){.trade .plot{height:260px;margin-right:104px}}
-.verdict{display:flex;gap:8px;align-items:baseline;margin-top:4px;max-width:90ch}.verdict .badge{flex:0 0 52px;text-align:center}
-.sum{display:grid;grid-template-columns:repeat(auto-fit,minmax(130px,1fr));gap:1px;background:var(--rule);border:1px solid var(--rule);border-radius:10px;overflow:hidden;margin-bottom:22px}
-.sum>div{background:var(--sheet);padding:12px 16px}.sum .fig{font-size:26px;display:block}
-.breaks{display:grid;grid-template-columns:repeat(auto-fit,minmax(330px,1fr));gap:24px;margin-bottom:26px}
-.breaks table th,.breaks table td{padding:6px 10px 6px 0}.breaks tbody tr{cursor:default}
-.hist{background:var(--sheet);border:1px solid var(--rule);border-left:4px solid var(--up);border-radius:8px;margin-bottom:10px}
-.hist.loss{border-left-color:var(--down)}
-.hist summary{display:flex;flex-wrap:wrap;gap:8px 18px;align-items:center;padding:12px 16px;cursor:pointer;list-style:none}
-.hist summary::-webkit-details-marker{display:none}
-.hist .money{margin-left:auto;text-align:right}.hist .money .fig{font-size:22px;display:block}
-.hist .more{padding:0 16px 16px;border-top:1px solid var(--rule)}
-.calc{display:grid;grid-template-columns:auto auto;justify-content:start;gap:2px 28px;margin:12px 0}
-.calc span:nth-child(even){text-align:right}.calc .total{border-top:1px solid var(--rule);font-weight:700;padding-top:3px}
-.kite{background:var(--sheet);border:1px solid var(--rule);border-radius:8px}
-.kite table th{font-weight:500}.kite th,.kite td{padding:11px 14px}.kite .num{text-align:right}
-.kite tbody tr.sel{background:var(--wash)}.kite tbody tr.closed td{color:var(--mute)}
-.kite tfoot td{border-bottom:0;font-weight:600}
-.prod{font-size:11px;font-weight:600;border-radius:3px;padding:2px 6px;background:var(--wash);color:var(--cobalt)}
-.prod.BUY{color:var(--cobalt)}.prod.SELL{color:var(--down)}
+details{background:var(--card);border:1px solid var(--line);border-radius:12px;padding:10px 14px;margin-top:10px}
+summary{cursor:pointer;color:var(--mute)}
+details p{margin:8px 0 0;font-size:13px}
+.lesson{background:var(--card);border:1px solid var(--line);border-left:4px solid var(--accent);border-radius:8px;padding:10px 14px;margin-bottom:8px;font-size:14px}
+.chart{background:var(--card);border:1px solid var(--line);border-radius:12px;padding:10px}
+.chart svg{display:block;width:100%;height:230px}
+.small{font-size:13px}
+.flag{color:var(--wait);font-weight:600}
 </style>
 <link rel="icon" href="data:,">
 </head>
 <body>
-<header>
-  <div class="wrap bar" style="padding-bottom:10px">
-    <div class="brand">SV Investments and Trading</div>
-    <nav id="nav" aria-label="Views"></nav>
-    <div class="controls">
-      <span id="status" class="mute">connecting</span>
-      <span id="watcher" class="mute"></span>
-      <button id="pause" aria-pressed="false">Pause refresh</button>
-      <button id="theme">Theme</button>
-    </div>
-  </div>
-</header>
-<main class="wrap">
-  <h1 id="title">Today</h1>
-  <section id="view"></section>
-  <p class="small mute" id="clock"></p>
-</main>
-<dialog id="drawer" aria-label="Details"></dialog>
+<header><div class="wrap bar">
+  <span class="brand">SV Investments and Trading</span>
+  <div class="modes" id="modes" role="group" aria-label="View"></div>
+  <div class="right"><span id="status"><i class="dot"></i>connecting</span><button id="theme">Theme</button></div>
+</div></header>
+<main class="wrap"><h1 hidden>Intraday paper desk</h1><div id="view"></div></main>
 <script>
 "use strict";
-// All desk text is inserted with textContent. Never innerHTML: Claude's text is data.
+// Every desk string is inserted with textContent. Never innerHTML: Claude's text is data.
 const $ = id => document.getElementById(id);
 function el(tag, props, ...kids) {
   const e = document.createElement(tag);
   for (const [k, v] of Object.entries(props || {})) {
     if (v == null) continue;
-    if (k === "text") e.textContent = v;
-    else if (k === "onclick") e.onclick = v;
-    else if (k === "style") e.style.cssText = v;
-    else e.setAttribute(k, v);
+    if (k === "text") e.textContent = v; else if (k === "onclick") e.onclick = v; else e.setAttribute(k, v);
   }
   e.append(...kids.filter(x => x != null));
   return e;
 }
 const svg = (tag, attrs) => { const e = document.createElementNS("http://www.w3.org/2000/svg", tag); for (const [k, v] of Object.entries(attrs)) e.setAttribute(k, v); return e; };
 const rs = n => n == null ? "-" : (n < 0 ? "-₹" : "₹") + Math.abs(n).toLocaleString("en-IN", {maximumFractionDigits: 0});
-const num = n => n == null ? "-" : n.toLocaleString("en-IN", {maximumFractionDigits: 2});
+const px = n => n == null ? "-" : n.toLocaleString("en-IN", {maximumFractionDigits: 2});
+const rr = n => n == null ? "-" : (n > 0 ? "+" : "") + n.toFixed(2) + "R";
 const tone = n => n > 0 ? "up" : n < 0 ? "down" : "";
-const when = ts => ts ? new Date(ts).toLocaleString("en-IN", {day: "2-digit", month: "short", hour: "2-digit", minute: "2-digit", hour12: false, timeZone: "Asia/Kolkata"}) : "-";
-const ago = s => s == null ? "never" : s < 90 ? s + "s ago" : s < 5400 ? Math.round(s / 60) + " min ago" : Math.round(s / 3600) + " h ago";
 const store = {get: k => { try { return localStorage.getItem(k); } catch { return null; } }, set: (k, v) => { try { localStorage.setItem(k, v); } catch {} }};
 
-const VIEWS = [["overview", "Overview"], ["technicals", "Technicals"], ["history", "History"], ["decisions", "Decisions"], ["gates", "Gates"], ["pipeline", "Pipeline"]];
-const ui = {board: "positions", sel: null, product: "all", side: "all", open: {}, chartDay: "", tab: "trades", date: "all", arch: "paper", node: "claude", view: "overview", q: "", setup: "all", result: "all", kind: "all", sort: ["closed_at", -1], step: 0, paused: false};
-let data = null, signature = "", renderedAt = 0, lastCycle = null, live = null, past = null;
+const MODES = [["pre", "Pre-open"], ["live", "Live"], ["review", "Review"], ["trades", "Trades"]];
+let data = null, mode = null, manual = false;
 
-function go(view) { location.hash = view; }
-function nav() {
-  const counts = data ? {history: data.closed.length, decisions: data.decisions.length} : {};
-  $("nav").replaceChildren(...VIEWS.map(([id, label]) => el("button", {"aria-current": ui.view === id ? "page" : null, onclick: () => go(id),
-    text: counts[id] ? `${label} ${counts[id]}` : label})));
+// Mode follows the clock unless the owner picks one: before 09:30 prep, to 15:30 live, after that review.
+function clockMode(iso) {
+  const m = iso.slice(11, 16), dow = new Date(iso.slice(0, 10) + "T00:00:00Z").getUTCDay();
+  if (dow === 0 || dow === 6) return "review";
+  return m < "09:30" ? "pre" : m < "15:30" ? "live" : "review";
 }
+const hhmm = iso => iso ? iso.slice(11, 16) : "-";
+const minutesTo = (iso, clock) => (Number(clock.slice(0, 2)) * 60 + Number(clock.slice(3))) - (Number(iso.slice(11, 13)) * 60 + Number(iso.slice(14, 16)));
+const last = (d, sym) => (d.market["NSE:" + sym] || {}).last;
+const ageOf = (d, sym) => (d.market["NSE:" + sym] || {}).age_seconds;
 
-function drawer(title, pairs) {
-  const d = $("drawer"), list = el("dl");
-  for (const [k, v] of pairs) list.append(el("dt", {text: k}), el("dd", {text: v == null || v === "" ? "-" : v}));
-  d.replaceChildren(el("div", {class: "row"}, el("h2", {text: title}), el("button", {text: "Close", onclick: () => d.close()})), list);
-  d.showModal();
-}
-
-const panel = (title, ...kids) => el("div", {class: "block"}, el("h2", {text: title}), ...kids);
+function big(label, value, cls) { return el("div", {}, el("span", {class: "lbl", text: label}), el("span", {class: "big " + (cls || ""), text: value})); }
+function section(title, ...kids) { return el("section", {}, el("h2", {text: title}), ...kids); }
 const empty = text => el("div", {class: "empty", text});
 
-function lineChart(points, key, format, emptyText) {
-  if (points.length < 2) return empty(emptyText);
-  const W = 1000, H = 200, ys = points.map(p => p[key]);
-  const lo = Math.min(...ys), hi = Math.max(...ys), pad = (hi - lo) * .12 || 1;
-  const x = i => i * W / (points.length - 1), y = v => H - (v - lo + pad) / (hi - lo + 2 * pad) * H;
-  const root = svg("svg", {viewBox: `0 0 ${W} ${H}`, preserveAspectRatio: "none", role: "img", "aria-label": `${points.length} points from ${format(ys[0])} to ${format(ys.at(-1))}`});
-  for (const g of [.25, .5, .75]) root.append(svg("line", {x1: 0, x2: W, y1: H * g, y2: H * g, stroke: "var(--line)", "vector-effect": "non-scaling-stroke"}));
-  const path = ys.map((v, i) => `${x(i)},${y(v)}`).join(" ");
-  root.append(svg("polygon", {points: `0,${H} ${path} ${W},${H}`, fill: "var(--accent)", opacity: .1}),
-    svg("polyline", {points: path, fill: "none", stroke: "var(--accent)", "stroke-width": 2, "vector-effect": "non-scaling-stroke"}));
-  const cross = svg("line", {y1: 0, y2: H, stroke: "var(--mute)", "vector-effect": "non-scaling-stroke", visibility: "hidden"});
-  root.append(cross);
-  const tip = el("div", {class: "tip"}); tip.hidden = true;
-  const box = el("div", {class: "chart"}, root, tip);
-  box.onpointermove = e => {
-    const r = root.getBoundingClientRect(), i = Math.max(0, Math.min(points.length - 1, Math.round((e.clientX - r.left) / r.width * (points.length - 1))));
-    cross.setAttribute("x1", x(i)); cross.setAttribute("x2", x(i)); cross.setAttribute("visibility", "visible");
-    tip.hidden = false; tip.textContent = `${when(points[i].ts)} · ${format(points[i][key])}`;
-    tip.style.left = Math.max(70, Math.min(r.width - 70, x(i) / W * r.width)) + "px"; tip.style.top = y(points[i][key]) + "px";
-  };
-  box.onpointerleave = () => { tip.hidden = true; cross.setAttribute("visibility", "hidden"); };
-  return el("div", {}, box, el("div", {class: "row k"}, el("span", {text: when(points[0].ts)}), el("span", {text: `low ${format(lo)} · high ${format(hi)}`}), el("span", {text: when(points.at(-1).ts)})));
+function limitBar(l) {
+  const pct = l.limit ? Math.min(100, l.used / l.limit * 100) : 0, money = l.unit === "rs";
+  return el("div", {class: "card"}, el("div", {class: "row"}, el("span", {text: l.name}),
+    el("b", {text: money ? `${rs(l.used)} of ${rs(l.limit)}` : `${l.used} of ${l.limit}`})),
+    el("div", {class: "meter"}, el("i", {class: pct >= 80 ? "hot" : "", style: `width:${pct}%`})));
+}
+const pick = (d, ...names) => d.limits.filter(l => names.includes(l.name)).map(limitBar);
+
+function recentLessons(d, n = 3) {
+  const items = d.lessons.slice(0, n);
+  return section("Latest lessons", ...(items.length ? items.map(l => el("div", {class: "lesson", text: l.lesson})) : [empty("None yet.")]));
 }
 
-const PRODUCT = {EQ: "Equity intraday"};
-const actionText = a => {
-  const res = a.result || {}, name = s => (s || "").split(":").pop();
-  let what;
-  if (a.action === "close") what = `Close position ${a.position_id}`;
-  else if (a.structure === "SPREAD") what = `Open spread: buy ${name(a.buy)}, sell ${name(a.sell)}`;
-  else what = `Open ${PRODUCT[a.structure] || a.structure}: ${a.structure === "OPTION" ? "buy" : a.side === "SELL" ? "short" : "long"} ${name(a.symbol)}`;
-  const outcome = res.status === "filled" ? `filled ${res.qty} at ${num(res.entry)}, risk ${rs(res.risk)}` : res.status || "?";
-  return `${what}: ${outcome}${res.reasons && res.reasons.length ? " (" + res.reasons.join("; ") + ")" : ""}`;
-};
-const EXITS = {target: "Target hit", stop: "Stopped out", square_off: "Auto square-off", expiry: "Closed at expiry",
-  square_off_missed: "Square-off missed (desk was off)", expired_settled_late: "Settled late (desk was off)"};
-const exitText = r => EXITS[r] || (r || "").replace(/^claude: /, "Closed by Claude: ");
-const kindOf = d => !d.actions.length ? "none" : d.actions.some(a => a.result.status === "rejected") ? "rejected" : "traded";
-const KIND = {none: ["No trade", "mute"], traded: ["Traded", "up"], rejected: ["Rejected", "warn"]};
-
-// Verdicts are written as sentences that may start TRADE, HOLD, NEW or NO TRADE: show each on its own line.
-const CALL = {"NO TRADE": "", "HOLD": "eq", "NEW": "long", "TRADE": "long"};
-const verdictLines = value => value.split(/(?<=\.)\s+(?=[A-Z])/).map(line => {
-  const m = line.match(/^(NO TRADE|HOLD|NEW|TRADE)\b:?\s*/), rest = m ? line.slice(m[0].length) : line;
-  return el("li", {}, m ? el("span", {class: "badge " + CALL[m[1]], text: m[1]}) : null, rest.charAt(0).toUpperCase() + rest.slice(1));
-});
-const actionLine = a => el("div", {class: "act " + (a.result.status === "rejected" ? "no" : "yes"), text: actionText(a)});
-// One line per cycle; click to read the reasoning.
-const tagsOf = value => {
-  const found = [...new Set((value || "").split(/(?<=\.)\s+(?=[A-Z])/).map(l => (l.match(/\b(NO TRADE|HOLD|NEW|TRADE)\b(?=[:\s])/) || [])[1]).filter(Boolean))];
-  return el("span", {}, ...(found.length ? found.map(t => el("span", {class: "badge " + CALL[t], text: t})) : [el("span", {class: "mute", text: "-"})]));
-};
-const shortAction = a => {
-  const name = s => (s || "").split(":").pop(), ok = a.result.status !== "rejected";
-  const what = a.action === "close" ? `Close #${a.position_id}` : a.structure === "SPREAD" ? `Spread ${name(a.buy)} / ${name(a.sell)}` : `${a.side === "SELL" ? "Short" : "Buy"} ${name(a.symbol)}`;
-  return el("div", {class: ok ? "up" : "warn", text: `${what}: ${ok ? a.result.status : "rejected"}`});
-};
-function decisionRow(d) {
-  const shown = !!ui.open[d.cycle_id];
-  const head = el("button", {class: "drow " + kindOf(d), "aria-expanded": String(shown), onclick: () => { ui.open[d.cycle_id] = !shown; render(); }},
-    el("span", {class: "fig", text: `${when(d.ts).split(",")[0]} ${hhmm(d.ts)}`}), tagsOf(d.equity),
-    el("span", {}, ...(d.actions.length ? d.actions.map(shortAction) : [el("span", {class: "mute", text: "No order"})])), el("span", {class: "mute", text: shown ? "Hide" : "Why"}));
-  return shown ? el("div", {}, head, decisionItem(d)) : head;
+function health(d) {
+  const nifty = ageOf(d, "NIFTY 50"), watcher = d.watcher_age_seconds;
+  const open = clockMode(d.time) === "live";
+  const stale = open && (nifty == null || nifty > 600);
+  return {text: stale ? "Quotes are stale" : open ? "Quotes fresh" : "Market closed", bad: stale, watcher};
 }
-const decisionTable = rows => el("div", {class: "dlist scroll"},
-  el("div", {class: "drow head"}, ...["Time", "Equity", "Orders", ""].map(text => el("span", {text}))), ...rows.map(decisionRow));
 
-// What is being watched right now, against the latest price. Candle-close conditions are judged by the cycle, not here.
-function checks() {
-  const spot = liveSpot(), rows = [];
-  const row = (what, level, now, state, cls) => rows.push(el("tr", {}, el("td", {}, el("b", {text: what})), el("td", {class: "num", text: level}),
-    el("td", {class: "num", text: now}), el("td", {class: cls, text: state})));
-  for (const p of data.positions) {
-    const live = p.structure === "EQ" && estimates[p.id] ? estimates[p.id].price : p.last, spread = p.structure === "SPREAD";
-    const now = live == null ? null : spread ? live - p.entry : live;  // a spread's stop and target are profit or loss per unit
-    const up = spread || p.target > p.stop;
-    const state = now == null ? "No price" : (up ? now <= p.stop : now >= p.stop) ? "Stop reached" : (up ? now >= p.target : now <= p.target) ? "Target reached"
-      : `${num(Math.round(Math.abs(now - p.stop) * 100) / 100)} to stop, ${num(Math.round(Math.abs(p.target - now) * 100) / 100)} to target`;
-    row(`#${p.id} ${p.trade.name} ${p.trade.side.toLowerCase()}`, `stop ${num(p.stop)} / target ${num(p.target)}${spread ? " (P&L per unit)" : ""}`,
-      now == null ? "-" : num(Math.round(now * 100) / 100), state, /reached/.test(state) ? "warn" : "mute");
+/* -------- pre-open -------- */
+function pre(d) {
+  const wl = d.watchlist, nifty = last(d, "NIFTY 50"), vix = last(d, "INDIA VIX");
+  const out = [];
+  out.push(el("p", {class: "status", text: wl ? `Watchlist built at ${hhmm(wl.built_at)}: ${wl.list.length} name(s).`
+    : "Watchlist builds at 09:30 once the opening 15 minutes are in. Until then, nothing to do."}));
+  out.push(el("div", {class: "hero"},
+    big("NIFTY 50 (last known)", px(nifty)), big("India VIX", vix == null ? "-" : vix.toFixed(2)),
+    big("Daily loss room", rs(d.limits.find(l => l.name === "Daily loss") ? d.limits.find(l => l.name === "Daily loss").limit - d.limits.find(l => l.name === "Daily loss").used : null))));
+  out.push(section("Carried over", d.positions.length ? positions(d) : empty("No open positions.")));
+  out.push(recentLessons(d));
+  out.push(section("Today's plan", el("div", {class: "card small"},
+    el("div", {text: "One setup only: orb15. Break of the 09:15–09:30 range, on the names the watchlist lists, in the direction of that candle."}),
+    el("div", {class: "mute", text: "At most 3 entries, none after 11:30. No qualifying name means no trade, and that is a valid day."}))));
+  return out;
+}
+
+/* -------- live -------- */
+function trigger(w) { return w.side === "BUY" ? w.or_high : w.or_low; }
+function watchCard(d, w, traded) {
+  const now = last(d, w.symbol), t = trigger(w), unit = Math.abs(t - w.stop);
+  const sign = w.side === "BUY" ? 1 : -1;
+  let state = "wait", label = "waiting", line = "no quote yet";
+  if (traded) { state = "up"; label = "taken"; line = "position open"; }
+  else if (now != null) {
+    const away = (t - now) * sign / unit;       // R still to travel before the range breaks
+    const beyondStop = (now - w.stop) * sign <= 0;
+    if (beyondStop) { state = "down"; label = "invalid"; line = "through the stop level"; }
+    else if (away <= 0) { state = "up"; label = "broken"; line = "range broken, check entry rules"; }
+    else { line = `${away.toFixed(2)}R below the trigger`.replace("below", w.side === "BUY" ? "below" : "above"); }
   }
-  for (const l of data.levels) {
-    const above = /above/i.test(l.label), below = /below/i.test(l.label);
-    const past = spot && (above ? spot.last > l.price : below ? spot.last < l.price : false);
-    row("NIFTY: " + l.label, num(l.price), spot ? num(spot.last) : "-",
-      !spot ? "No price" : past ? "Price is past it, waiting for the candle close" : `${num(Math.round(Math.abs(l.price - spot.last)))} points away`, past ? "warn" : "mute");
-  }
-  if (!rows.length) return empty("Nothing is being watched.");
-  return el("div", {class: "kite scroll"}, el("table", {}, el("thead", {}, el("tr", {}, el("th", {text: "Watching"}), el("th", {class: "num", text: "Level"}),
-    el("th", {class: "num", text: "Now"}), el("th", {text: "Status"}))), el("tbody", {}, ...rows)));
+  return el("div", {class: "card " + (state === "up" ? "go" : state === "down" ? "dead" : "")},
+    el("div", {class: "top"}, el("span", {class: "sym", text: w.symbol}), el("span", {class: "pill " + state, text: `${w.side === "BUY" ? "Long" : "Short"} · ${label}`})),
+    el("div", {class: "dist", text: line}),
+    el("div", {class: "mute small", text: `now ${px(now)} · volume ${w.rvol}x usual · vs NIFTY ${w.vs_nifty > 0 ? "+" : ""}${w.vs_nifty}%`}),
+    el("div", {class: "kv"},
+      el("div", {}, el("span", {text: "Trigger"}), el("b", {text: px(t)})),
+      el("div", {}, el("span", {text: "Stop"}), el("b", {text: px(w.stop)})),
+      el("div", {}, el("span", {text: "Target"}), el("b", {text: px(w.target)})),
+      el("div", {}, el("span", {text: "Stop %"}), el("b", {text: w.stop_pct + "%"}))));
 }
 
-function decisionItem(d) {
-  const [label, cls] = KIND[kindOf(d)];
-  const details = () => drawer("Decision " + when(d.ts), [["Market view", d.market_view], ["Equity verdict", d.equity],
-    ...d.actions.flatMap((a, i) => [[`Action ${i + 1}`, actionText(a)], ["Setup", a.setup], ["Rationale", a.rationale || a.reason], ["Invalid if", a.invalidation]]),
-    ["Cycle id", d.cycle_id]]);
-  const side = (title, value) => el("div", {}, el("h3", {text: title}),
-    value ? el("ul", {}, ...verdictLines(value)) : el("p", {class: "mute small", text: "Not recorded separately."}));
-  return el("article", {class: "dec " + kindOf(d)},
-    el("div", {class: "row"}, el("div", {}, el("span", {class: "fig at", text: hhmm(d.ts)}), el("span", {class: "mute small", text: when(d.ts).split(",")[0]}),
-      el("span", {class: "badge " + (cls === "up" ? "long" : cls === "warn" ? "fo" : ""), style: "margin-left:10px", text: label})),
-      el("button", {class: "small", style: "color:var(--cobalt)", text: "Full reasoning", onclick: details})),
-    ...d.actions.map(actionLine),
-    el("p", {class: "mview", text: d.market_view}),
-    el("div", {class: "sides"}, side("Equity", d.equity)));
+function positions(d) {
+  if (!d.positions.length) return empty("No open positions.");
+  const rows = d.positions.map(p => el("tr", {},
+    el("td", {class: "l"}, el("b", {text: p.underlying}), el("div", {class: "mute small", text: `${p.qty} @ ${px(p.entry)} · ${p.setup}`})),
+    el("td", {text: px(p.last)}), el("td", {text: px(p.stop_price)}), el("td", {text: px(p.target_price)}),
+    el("td", {class: tone(p.now_r), text: rr(p.now_r)}), el("td", {class: tone(p.open_pnl), text: rs(p.open_pnl)})));
+  return el("div", {class: "scroll"}, el("table", {}, el("thead", {}, el("tr", {},
+    ...["Position", "Now", "Stop", "Target", "R", "P&L"].map((h, i) => el("th", {class: i ? "" : "l", text: h})))), el("tbody", {}, ...rows)));
 }
 
-const hhmm = ts => ts.slice(11, 16);
-
-// The chart prefers the free live feed. Fills and decisions never use it.
-function chartData() {
-  if (ui.chartDay && past) return {bars: past.candles, levels: [], last: past.candles.at(-1)?.close, isToday: false};
-  const bars = live && live.candles.length ? live.candles : data.candles;
-  const spot = data.market["NSE:NIFTY 50"];
-  return {bars, levels: data.levels, last: live?.price ?? spot?.last ?? bars.at(-1)?.close, isToday: true};
-}
-
-function tape() {
-  const {bars, levels, last} = chartData();
-  if (!bars.length) return el("div", {class: "plot"}, empty("No candles yet. They appear when the market data arrives."));
-  const all = [...bars.flatMap(b => [b.high, b.low]), ...levels.map(l => l.price), last];
-  const lo = Math.min(...all), hi = Math.max(...all), pad = (hi - lo) * .06 || 1;
-  const SLOTS = Math.max(75, bars.length);  // a full session is 75 five-minute bars, so the day fills left to right
-  const x = i => (i + .5) / SLOTS * 100, y = v => (hi + pad - v) / (hi - lo + 2 * pad) * 100;
-  const root = svg("svg", {viewBox: "0 0 100 100", preserveAspectRatio: "none", role: "img",
-    "aria-label": `NIFTY five-minute candles, last ${num(last)}`});
-  const line = (x1, x2, y1, y2, stroke, extra) => svg("line", {x1, x2, y1, y2, stroke, "vector-effect": "non-scaling-stroke", ...extra});
-  const box = el("div", {class: "plot"}, root);
-  for (let k = 1; k <= 3; k++) {
-    const v = lo + (hi - lo) * k / 4;
-    root.append(line(0, 100, y(v), y(v), "var(--rule)"));
-    if ([...levels.map(l => l.price), last].every(t => Math.abs(y(t) - y(v)) > 5))  // never collide with a level or the price
-      box.append(el("span", {class: "axis", style: `top:${y(v)}%`, text: num(Math.round(v))}));
-  }
-  bars.forEach((b, i) => {
-    const color = b.close >= b.open ? "var(--up)" : "var(--down)";
-    root.append(line(x(i), x(i), y(b.high), y(b.low), color),
-      svg("rect", {x: x(i) - .38 * 100 / SLOTS, width: .76 * 100 / SLOTS, y: y(Math.max(b.open, b.close)),
-        height: Math.max(.35, Math.abs(y(b.open) - y(b.close))), fill: color}));
-  });
-  for (const l of levels) {
-    root.append(line(0, 100, y(l.price), y(l.price), "var(--level)", {"stroke-width": 1.5, "stroke-dasharray": "6 4"}));
-    box.append(el("span", {class: "axis level", style: `top:${y(l.price)}%`, title: l.label, text: num(l.price)}));
-  }
-  box.append(el("span", {class: "axis now", style: `top:${y(last)}%`, text: num(last)}));
-  const day = bars[0].ts.slice(0, 10);
-  for (const d of data.decisions.filter(d => d.ts.slice(0, 10) === day)) {  // where Claude looked
-    let i = bars.findLastIndex(b => b.ts.slice(11, 16) <= hhmm(d.ts));
-    if (i < 0) continue;
-    root.append(line(x(i), x(i), 96, 100, kindOf(d) === "traded" ? "var(--cobalt)" : "var(--mute)", {"stroke-width": 3}));
-  }
-  for (let i = 0; i < bars.length; i += Math.max(6, Math.ceil(bars.length / 6)))
-    box.append(el("span", {class: "time", style: `left:${x(i)}%`, text: hhmm(bars[i].ts)}));
-  const cross = line(0, 0, 0, 100, "var(--mute)", {visibility: "hidden"}), tip = el("div", {class: "tip"});
-  tip.hidden = true; root.append(cross); box.append(tip);
-  box.onpointermove = e => {
-    const r = root.getBoundingClientRect(), i = Math.max(0, Math.min(bars.length - 1, Math.floor((e.clientX - r.left) / r.width * SLOTS))), b = bars[i];
-    cross.setAttribute("x1", x(i)); cross.setAttribute("x2", x(i)); cross.setAttribute("visibility", "visible");
-    tip.hidden = false; tip.textContent = `${hhmm(b.ts)}\nopen  ${num(b.open)}\nhigh  ${num(b.high)}\nlow   ${num(b.low)}\nclose ${num(b.close)}`;
-    tip.style.left = x(i) > 60 ? "" : `calc(${x(i)}% + 12px)`; tip.style.right = x(i) > 60 ? `calc(${100 - x(i)}% + 12px)` : "";
-  };
-  box.onpointerleave = () => { tip.hidden = true; cross.setAttribute("visibility", "hidden"); };
-  return box;
-}
-
-function waiting() {
-  const spot = live?.price != null ? {last: live.price} : data.market["NSE:NIFTY 50"];
-  const rows = [...data.levels].sort((a, b) => b.price - a.price).map(l => {
-    const gap = spot ? l.price - spot.last : null;
-    return el("div", {class: "waitrow"}, el("div", {class: "row"}, el("span", {class: "fig", style: "font-size:22px;color:var(--level-ink)", text: num(l.price)}),
-      el("span", {class: "small mute", text: gap == null ? "" : `${num(Math.round(Math.abs(gap)))} points ${gap > 0 ? "above" : "below"}`})),
-      el("div", {text: l.label}));
-  });
-  return el("div", {class: "wait"}, el("h2", {text: "NIFTY levels Claude is waiting for"}),
-    ...(rows.length ? rows : [el("div", {class: "waitrow mute", text: "No price levels in the latest decision."})]));
-}
-
-function chartNote() {
-  if (ui.chartDay) return `NIFTY ${ui.chartDay}, 5-minute candles. Source: Yahoo (unofficial).`;
-  if (!live || !live.candles.length) return "Live feed unavailable. Showing Kite candles from the last cycle.";
-  const t = live.candles.at(-1).ts.slice(11, 16);
-  return live.error ? `Live feed failing, last good candle ${t}.` : `Live: refreshes every 10 seconds, latest candle ${t}. Chart source is Yahoo; fills use Kite only.`;
-}
-async function pickDay(day) {
-  ui.chartDay = day; past = null;
-  if (day) { try { past = await (await fetch("/history?day=" + encodeURIComponent(day), {cache: "no-store"})).json(); } catch { ui.chartDay = ""; } }
-  render();
-}
-let pastDays = [];
-function chartBar() {
-  const today = data.time.slice(0, 10);
-  const picker = select("chartDay", "Chart day", ui.chartDay, [["", "Today, live"], ...pastDays.filter(d => d !== today).map(d => [d, d])], pickDay);
-  return el("div", {class: "chartbar"}, picker, el("span", {class: "small mute", id: "chartnote", text: chartNote()}));
-}
-const liveSpot = () => live?.price != null ? {last: live.price} : data.market["NSE:NIFTY 50"];
-const liveChange = () => live?.price != null && live.previous_close ? Math.round((live.price / live.previous_close - 1) * 10000) / 100 : data.nifty_change_pct;
-
-function paintLive() {  // redraw only the chart parts so the rest of the page does not jump
-  if (ui.view !== "overview" || ui.board !== "index" || ui.chartDay || !$("tape") || $("tape").matches(":hover")) return;
-  $("tape").replaceChildren(tape(), waiting());
-  $("chartnote").textContent = chartNote();
-  const spot = liveSpot(), chg = liveChange();
-  if (spot) $("niftyfig").textContent = num(spot.last);
-  if (chg != null && $("niftychg")) { $("niftychg").textContent = `${chg > 0 ? "+" : ""}${chg}% today`; $("niftychg").className = tone(chg); }
-}
-async function liveTick() {
-  if (ui.paused) return;
-  try { live = await (await fetch("/live", {cache: "no-store"})).json(); } catch { return; }
-  for (const p of data?.positions || []) {
-    if (p.structure !== "EQ") continue;
-    try { stock[p.underlying] = await (await fetch("/live?symbol=" + encodeURIComponent(p.underlying), {cache: "no-store"})).json(); } catch {}
-  }
-  if (data) { paintLive(); paintTrades(); }
-}
-let estimates = {}, estimatedAt = "";
-const estimatedDay = () => {
-  const moved = data.positions.filter(p => estimates[p.id] && p.open_pnl != null);
-  return moved.length ? data.day_pnl + moved.reduce((n, p) => n + estimates[p.id].net - p.open_pnl, 0) : null;
-};
-async function estimateTick() {
-  if (ui.paused) return;
-  let next = {};  // on failure show nothing rather than an old estimate
-  try { next = (await (await fetch("/estimate", {cache: "no-store"})).json()).estimates; } catch {}
-  const changed = JSON.stringify(next) !== JSON.stringify(estimates);
-  estimates = next;
-  estimatedAt = new Date().toLocaleTimeString("en-IN", {hour12: false, timeZone: "Asia/Kolkata"});
-  if (changed && data && ["overview", "decisions"].includes(ui.view) && !document.querySelector(".plot:hover") && !document.activeElement?.matches("input,select")) render();
-}
-async function loadDays() { try { pastDays = (await (await fetch("/history", {cache: "no-store"})).json()).days; } catch {} }
-
-// ---- one chart per open trade
-const stock = {};
-function badges(t) {
-  const bearish = /Short|Bear|put/.test(t.side) && !/Bull/.test(t.side);
-  return el("span", {}, el("span", {class: "badge " + (t.product === "Equity intraday" ? "eq" : "fo"), text: t.product}),
-    el("span", {class: "badge " + (bearish ? "short" : "long"), text: t.side}), el("span", {class: "badge", text: t.horizon}));
-}
-const chartName = p => p.structure === "EQ" ? p.underlying : p.underlying === "NIFTY" ? "" : null;  // F&O shows its index; only NIFTY has a feed
-
-function tradeChart(p) {
-  const name = chartName(p), series = name === "" ? live : stock[name];
-  const bars = series?.candles || [];
-  if (name === null || !bars.length) return empty(name === null ? "No live chart for this underlying yet." : "Loading the chart.");
-  const eq = p.structure === "EQ", last = series.price ?? bars.at(-1).close;
-  // Option premiums are on a different scale from the index, so only equity draws price lines for the trade itself.
-  const lines = eq ? [["Target", p.target, "var(--up)", ""], ["Entry", p.entry, "var(--ink)", "2 3"], ["Stop", p.stop, "var(--down)", ""]] : [];
-  const dayHigh = Math.max(...bars.map(b => b.high)), dayLow = Math.min(...bars.map(b => b.low));
-  lines.push(["Day high", dayHigh, "var(--mute)", "1 4"], ["Day low", dayLow, "var(--mute)", "1 4"]);
-  const all = [...bars.flatMap(b => [b.high, b.low]), ...lines.map(l => l[1])];
-  const lo = Math.min(...all), hi = Math.max(...all), pad = (hi - lo) * .06 || 1;
-  const SLOTS = Math.max(75, bars.length), x = i => (i + .5) / SLOTS * 100, y = v => (hi + pad - v) / (hi - lo + 2 * pad) * 100;
-  const root = svg("svg", {viewBox: "0 0 100 100", preserveAspectRatio: "none", role: "img", "aria-label": `${p.underlying} chart, last ${num(last)}`});
-  const line = (x1, x2, y1, y2, stroke, extra) => svg("line", {x1, x2, y1, y2, stroke, "vector-effect": "non-scaling-stroke", ...extra});
-  const box = el("div", {class: "plot"}, root);
-  if (eq) {  // shade risk below the entry and reward beyond it
-    for (const [a, b, color] of [[p.entry, p.stop, "var(--down)"], [p.entry, p.target, "var(--up)"]])
-      root.append(svg("rect", {x: 0, width: 100, y: Math.min(y(a), y(b)), height: Math.abs(y(a) - y(b)), fill: color, opacity: .08}));
-  }
-  bars.forEach((b, i) => {
-    const color = b.close >= b.open ? "var(--up)" : "var(--down)";
-    root.append(line(x(i), x(i), y(b.high), y(b.low), color), svg("rect", {x: x(i) - .38 * 100 / SLOTS, width: .76 * 100 / SLOTS,
-      y: y(Math.max(b.open, b.close)), height: Math.max(.35, Math.abs(y(b.open) - y(b.close))), fill: color}));
-  });
-  for (const [key, color] of [["vwap", "var(--level)"], ["ema20", "var(--cobalt)"]]) {
-    const pts = bars.map((b, i) => b[key] == null ? null : `${x(i)},${y(b[key])}`).filter(Boolean);
-    if (pts.length > 1) root.append(svg("polyline", {points: pts.join(" "), fill: "none", stroke: color, "stroke-width": 1.5, "vector-effect": "non-scaling-stroke"}));
-  }
-  const used = [];
-  for (const [label, value, color, dash] of [...lines, ["Now", last, "", ""]]) {
-    if (color) root.append(line(0, 100, y(value), y(value), color, {"stroke-dasharray": dash, "stroke-width": dash === "1 4" ? 1 : 1.6}));
-    if (used.some(u => Math.abs(u - y(value)) < 4.5)) continue;  // trade lines come first, so they keep their label
-    used.push(y(value));
-    box.append(el("span", {class: "axis" + (label === "Now" ? " now" : ""), style: `top:${y(value)}%${color && label !== "Entry" ? ";color:" + color : ""}`, text: `${label} ${num(value)}`}));
-  }
-  const entryAt = bars.findLastIndex(b => b.ts.slice(0, 16) <= p.opened_at.slice(0, 16));
-  if (entryAt >= 0) {
-    root.append(line(x(entryAt), x(entryAt), 0, 100, "var(--cobalt)", {"stroke-dasharray": "4 4"}));
-    box.append(el("span", {class: "time", style: `left:${x(entryAt)}%;top:-18px;color:var(--cobalt)`, text: "entered " + p.opened_at.slice(11, 16)}));
-  }
-  for (let i = 0; i < bars.length; i += Math.max(6, Math.ceil(bars.length / 6)))
-    box.append(el("span", {class: "time", style: `left:${x(i)}%`, text: bars[i].ts.slice(11, 16)}));
-  const cross = line(0, 0, 0, 100, "var(--mute)", {visibility: "hidden"}), tip = el("div", {class: "tip"});
-  tip.hidden = true; root.append(cross); box.append(tip);
-  box.onpointermove = e => {
-    const r = root.getBoundingClientRect(), i = Math.max(0, Math.min(bars.length - 1, Math.floor((e.clientX - r.left) / r.width * SLOTS))), b = bars[i];
-    cross.setAttribute("x1", x(i)); cross.setAttribute("x2", x(i)); cross.setAttribute("visibility", "visible");
-    tip.hidden = false; tip.textContent = [b.ts.slice(11, 16), `open  ${num(b.open)}`, `high  ${num(b.high)}`, `low   ${num(b.low)}`, `close ${num(b.close)}`,
-      b.vwap ? `VWAP  ${num(b.vwap)}` : "", `EMA20 ${num(b.ema20)}`].filter(Boolean).join("\n");
-    tip.style.left = x(i) > 60 ? "" : `calc(${x(i)}% + 12px)`; tip.style.right = x(i) > 60 ? `calc(${100 - x(i)}% + 12px)` : "";
-  };
-  box.onpointerleave = () => { tip.hidden = true; cross.setAttribute("visibility", "hidden"); };
-  return box;
-}
-
-function signals(p) {
-  const series = chartName(p) === "" ? live : stock[chartName(p)], bars = series?.candles || [];
-  if (p.structure !== "EQ" || !bars.length) return null;
-  const long = p.trade.side === "Long", last = series.price ?? bars.at(-1).close, b = bars.at(-1);
-  const check = (label, good) => el("span", {class: "badge " + (good ? "long" : "short"), text: label});
-  const unit = Math.abs(p.entry - p.stop), r = (long ? last - p.entry : p.entry - last) / unit;
-  return el("div", {}, b.vwap ? check(last >= b.vwap ? "Above VWAP" : "Below VWAP", (last >= b.vwap) === long) : null,
-    check(last >= b.ema20 ? "Above 20 EMA" : "Below 20 EMA", (last >= b.ema20) === long),
-    check(`${r >= 0 ? "+" : ""}${r.toFixed(2)} R on chart price`, r >= 0),
-    el("span", {class: "badge", text: `${num(Math.abs(last - p.stop))} to stop`}), el("span", {class: "badge", text: `${num(Math.abs(p.target - last))} to target`}));
-}
-
-function tradeCard(p) {
-  const details = () => drawer(`${p.trade.name}: ${p.trade.product}, ${p.trade.side}`, [["Contracts", p.symbols.join("  ")], ["Setup", p.setup], ["Why", p.rationale],
-    ["Invalid if", p.invalidation], ["Planned risk", rs(p.risk)], ["Opened", when(p.opened_at)]]);
-  const eq = p.structure === "EQ";
-  return el("div", {class: "trade", "data-trade": p.id},
-    el("div", {class: "row"}, el("div", {}, el("b", {style: "font-size:18px;margin-right:10px", text: p.trade.name}), badges(p.trade)),
-      el("button", {class: "small", style: "color:var(--cobalt)", text: "Why this trade", onclick: details})),
-    el("div", {style: "margin-top:8px"}, signals(p)),
-    el("div", {class: "small", style: "margin-top:6px", text: `Invalid if: ${p.invalidation}. At risk ${rs(p.risk)}.`}),
-    tradeChart(p),
-    el("div", {class: "key"}, el("span", {}, el("i", {style: "border-color:var(--level)"}), "VWAP"), el("span", {}, el("i", {style: "border-color:var(--cobalt)"}), "20 EMA"),
-      el("span", {text: eq ? "Chart: Yahoo, every 10 seconds." : "Index chart for context; this trade's stop and target are on the contract."})));
-}
-
-function paintTrades() {
-  for (const p of data?.positions || []) {
-    const old = document.querySelector(`[data-trade="${p.id}"]`);
-    if (old && !old.matches(":hover")) old.replaceWith(tradeCard(p));
-  }
-}
-
-function marketView() {
-  const spot = liveSpot(), chg = liveChange();
-  const quote = (label, q, extra) => el("div", {class: extra || ""}, el("span", {class: "small mute", text: label}),
-    el("span", {class: "fig", text: q ? num(q.last) : "-"}));
-  const lead = quote("NIFTY 50", spot, "lead");
-  lead.querySelector(".fig").id = "niftyfig";
-  if (chg != null) lead.append(el("span", {id: "niftychg", class: tone(chg), text: `${chg > 0 ? "+" : ""}${chg}% today`}));
-  return [el("div", {class: "quotes"}, lead, quote("Bank Nifty", data.market["NSE:NIFTY BANK"]), quote("India VIX", data.market["NSE:INDIA VIX"])),
-    chartBar(), el("div", {class: "tape", id: "tape"}, tape(), waiting())];
-}
-// Paper limits come from the desk. Production has no code and no agreed numbers: the column is a proposal.
-function gates() {
-  const r = data.report, today = data.days.find(d => d.date === data.time.slice(0, 10)) || {entries: 0, rejected: 0, closed: 0, cycles: 0};
-  const lim = Object.fromEntries(data.limits.map(l => [l.name, l])), share = (name) => `${Math.round(lim[name].limit / data.capital * 1000) / 10}%`;
-  const rows = [
-    ["Capital", rs(data.capital) + " virtual", "₹1,00,000 real"],
-    ["Gate before trading", "None (your choice, 1 Dec)", "50+ closed strategy trades over 20+ days, +0.2R average after charges, drawdown under 6%, no rule breaches"],
-    ["Risk per trade", `${data.rules.risk_per_trade_pct}%`, "0.5% (₹500)"],
-    ["Total open risk", share("Open risk"), "1% (₹1,000)"],
-    ["Open positions", String(lim["Open positions"].limit), "2"],
-    ["Entries a day", String(lim["Entries today"].limit), "3"],
-    ["Daily loss stop", share("Daily loss"), "2% (₹2,000)"],
-    ["Minimum reward:risk", `${data.rules.min_reward_risk} after charges`, "1.5 after charges"],
-    ["Last entry / square-off", `${data.rules.no_entry_after} / ${data.rules.square_off}`, "Same"],
-    ["Who approves an order", "Claude, paper only", "You, every order"]];
-  const stat = (label, value) => el("div", {}, el("span", {class: "small mute", text: label}), el("span", {class: "fig", text: value}));
-  return [el("div", {class: "page"}, el("h2", {text: "Today"}), el("div", {class: "stats"}, stat("Entries", String(today.entries)), stat("Rejected by risk engine", String(today.rejected)),
-      stat("Closed", String(today.closed)), stat("Decision cycles", String(today.cycles))),
-    el("h2", {text: "Paper now, production proposed"}), el("div", {class: "kite scroll wrapcells"}, el("table", {},
-      el("thead", {}, el("tr", {}, ...["Limit", "Paper (enforced)", "Production (proposed, not agreed, not built)"].map(t => el("th", {text: t})))),
-      el("tbody", {}, ...rows.map(row => el("tr", {}, ...row.map((text, i) => el("td", {class: i ? "" : "mute", text}))))))),
-    el("h2", {class: "block", text: "Track record so far"}),
-    el("p", {text: `${r.trades} of 50 closed strategy trades. ${r.trades ? `Average ${r.expectancy_r}R (proposed: +0.2R), net ${rs(r.net)}, drawdown ${rs(r.max_drawdown)}.` : ""} ${r.system_tests ? r.system_tests + " system test trades excluded." : ""}`}),
-    el("div", {class: "meter", style: "max-width:420px"}, el("i", {style: `width:${Math.min(100, r.trades / 50 * 100)}%`})))];
-}
-
-// One row per trade: what it is, where it gets out, what that pays, and where it stands now.
-const rTone = r => r == null ? "mute" : r <= -0.7 ? "down" : r >= 1 ? "up" : "";
-const rText = r => r == null ? "-" : `${r > 0 ? "+" : ""}${r.toFixed(2)}R`;
-function positionTable() {
-  if (!data.positions.length) return empty("No active trades.");
-  if (!data.positions.some(p => p.id === ui.sel)) ui.sel = null;
-  const heads = [["Trade"], ["Qty", 1], ["Entry", 1], ["Now", 1], ["Stop", 1], ["Target", 1], ["Plan R:R", 1], ["Now R", 1], ["P&L", 1]];
-  const cell = (text, cls, under) => el("td", {class: "num " + (cls || "")}, el("div", {text}), under);
-  const name = (title, sub) => el("td", {}, el("b", {text: title}), el("div", {class: "small mute", text: sub}));
-  const rowFor = (attrs, open, ...cells) => {
-    const tr = el("tr", {tabindex: "0", onclick: open, ...attrs}, ...cells);
-    tr.onkeydown = e => { if (e.key === "Enter") open(); };
-    return tr;
-  };
-  const live = data.positions.map(p => {
-    const g = estimates[p.id], contracts = p.symbols.map(x => x.slice(1)).join(" / ");
-    return rowFor({class: ui.sel === p.id ? "sel" : "", "aria-expanded": String(ui.sel === p.id), title: "Show chart and reasoning"},
-      () => { ui.sel = ui.sel === p.id ? null : p.id; render(); },
-      name(`${p.trade.name} · ${p.trade.side}`, `#${p.id} ${p.trade.product}${p.setup === "system-test" ? ", system test" : ""}${p.symbols.length > 1 ? " · " + contracts : ""}`),
-      cell(num(p.qty)), cell(num(p.entry)), cell(num(p.last), "", g ? el("div", {class: "small mute", text: `est. ${num(g.price)}`}) : null),
-      cell(num(p.stop_price)), cell(num(p.target_price)),
-      cell(p.plan_rr == null ? "-" : `${p.plan_rr.toFixed(2)}`, p.plan_rr != null && p.plan_rr < data.rules.min_reward_risk ? "warn" : ""),
-      cell(rText(p.now_r), rTone(p.now_r)), cell(rs(p.open_pnl), tone(p.open_pnl), g ? el("div", {class: "small " + tone(g.net), text: `est. ${rs(g.net)}`}) : null));
-  });
-  const open = data.book.filter(r => r.open), gross = open.reduce((n, r) => n + r.pnl, 0);
-  const age = Math.max(...data.positions.map(p => p.age_seconds ?? 0));
-  const source = "P&L is after charges, at the price you could exit at. Stops and fills use Kite prices." +
-    (Object.keys(estimates).length ? ` "est." is Yahoo's equity price, checked ${estimatedAt}.` : "");
-  return el("div", {}, tradeRows(heads, live), totals(gross, gross - data.unrealised, data.unrealised,
-    estimatedDay() == null ? null : part("with live equity estimate", rs(estimatedDay() - data.realised), tone(estimatedDay() - data.realised)),
-    el("span", {class: "mute small", title: source, text: `Kite prices ${ago(age)} (details)`})));
-}
-const tradeRows = (heads, rows) => el("div", {class: "kite scroll"}, el("table", {},
-  el("thead", {}, el("tr", {}, ...heads.map(([t, right]) => el("th", {class: right ? "num" : null, text: t})))), el("tbody", {}, ...rows)));
-const part = (label, value, cls) => el("span", {}, label + " ", el("span", {class: cls || "", text: value}));
-const totals = (gross, charges, net, ...extra) => el("div", {class: "strip"}, part("Gross", rs(gross), tone(gross)), part("Charges", rs(-charges)),
-  el("b", {}, part("Net", rs(net), tone(net))), ...extra.filter(Boolean));
-const closedToday = () => data.closed.filter(c => c.closed_at.startsWith(data.time.slice(0, 10)));
-function closedTable() {
-  const rows = closedToday();
-  if (!rows.length) return empty("No trades closed today.");
-  const heads = [["Trade"], ["Closed because"], ["Qty", 1], ["Entry", 1], ["Exit", 1], ["Held", 1], ["R", 1], ["Charges", 1], ["Net", 1]];
-  const cell = (text, cls) => el("td", {class: "num " + (cls || ""), text});
-  const sum = key => rows.reduce((n, c) => n + c[key], 0);
-  return el("div", {}, tradeRows(heads, rows.map(c => {
-    const open = () => go("history");
-    const tr = el("tr", {tabindex: "0", title: "Open History for the full breakdown", onclick: open},
-      el("td", {}, el("b", {text: `${c.trade.name} · ${c.trade.side}`}),
-        el("div", {class: "small mute", text: `#${c.id} ${c.trade.product}${c.setup === "system-test" ? ", system test" : ""}`})),
-      el("td", {class: "why", text: `${c.closed_at.slice(11, 16)} ${exitText(c.exit_reason)}`}),
-      cell(num(c.qty)), cell(num(c.entry)), cell(num(c.exit)), cell(`${c.minutes} min`),
-      cell(rText(c.net / c.risk), tone(c.net)), cell(rs(c.costs)), cell(rs(c.net), tone(c.net)));
-    tr.onkeydown = e => { if (e.key === "Enter") open(); };
-    return tr;
-  })), totals(sum("gross"), sum("costs"), sum("net")));
-}
-function selectedChart() {
-  const p = data.positions.find(x => x.id === ui.sel);
-  return p ? el("div", {class: "block"}, tradeCard(p)) : null;
-}
-function fillsTable() {
-  if (!data.fills.length) return empty("No fills yet.");
-  return el("div", {class: "kite scroll"}, el("table", {},
-    el("thead", {}, el("tr", {}, ...["Time", "Type", "Instrument", "Product", "Qty.", "Avg. price", "Trade"].map((t, i) => el("th", {class: i > 3 && i < 6 ? "num" : null, text: t})))),
-    el("tbody", {}, ...data.fills.map(f => el("tr", {}, el("td", {text: when(f.ts)}), el("td", {}, el("span", {class: "prod " + f.side, text: f.side})),
-      el("td", {}, el("b", {text: f.instrument})), el("td", {text: f.product}), el("td", {class: "num", text: num(f.qty)}),
-      el("td", {class: "num", text: num(f.price)}), el("td", {text: f.trade}))))));
-}
-
-// Kite-style technicals from Yahoo candles, with the paper trade's own levels on the same ladder.
-let tech = null;
-async function techTick() {
-  if (ui.paused || ui.view !== "technicals" || !data) return;
-  const symbol = ui.symbol || data.positions.find(p => p.structure === "EQ")?.underlying || "NIFTY";
-  ui.symbol = symbol;
-  try { tech = await (await fetch("/technicals?symbol=" + encodeURIComponent(symbol), {cache: "no-store"})).json(); } catch { tech = {symbol, error: "cannot reach the desk"}; }
-  if (ui.view === "technicals" && !document.activeElement?.matches("select")) render();
-}
-function ladder(view, price, trades) {
-  const marks = Object.entries(view.pivots).map(([name, v]) => ({name, v}));
-  const mine = trades.flatMap(p => [["Entry", p.entry, ""], ["Stop", p.stop_price, "down"], ["Target", p.target_price, "up"]].map(([name, v, cls]) => ({name: `${name} #${p.id}`, v, cls})));
-  const rows = [...marks, ...mine, {name: "Price now", v: price, cls: "now"}].sort((a, b) => b.v - a.v);
-  return el("div", {class: "ladder"}, ...rows.map(r => el("div", {class: "rung " + (r.cls || "")},
-    el("b", {text: r.name}), el("span", {class: "fig", text: num(r.v)}),
-    el("span", {class: "small mute", text: r.cls === "now" ? "" : `${r.v >= price ? "+" : ""}${((r.v / price - 1) * 100).toFixed(2)}%`}))));
-}
-function technicals() {
-  if (!tech) techTick();
-  const frame = ui.frame || "intraday";
-  const picker = el("div", {class: "filters page"},
-    select("symbol", "Symbol", ui.symbol || "NIFTY", data.universe.map(v => [v, v]), v => { ui.symbol = v; tech = null; render(); }),
-    select("frame", "Timeframe", frame, [["intraday", "Intraday: 15-minute, yesterday's pivots"], ["daily", "Daily: last week's pivots (like Kite)"]], v => { ui.frame = v; render(); }));
-  if (!tech || tech.symbol !== (ui.symbol || tech.symbol)) return [picker, empty("Loading.")];
-  const view = tech[frame];
-  if (!view || tech.price == null) return [picker, empty(tech.error || "No data for this symbol.")];
-  const cards = el("div", {class: "sum"}, ...[["trend", "Trend"], ["momentum", "Momentum"], ["volatility", "Volatility"]].map(([k, label]) =>
-    el("div", {}, el("span", {class: "small mute", text: label}), el("span", {class: "fig", text: view.factors[k].label}), el("span", {class: "small mute", text: view.factors[k].detail}))));
-  const trades = data.positions.filter(p => p.structure === "EQ" && p.underlying === tech.symbol);
-  return [picker, el("h2", {}, `${tech.symbol} ${num(tech.price)}`), cards, el("h2", {text: "Support and resistance"}),
-    view.pivots ? ladder(view, tech.price, trades) : empty("Not enough history for pivots."),
-    el("p", {class: "small mute", text: `${view.from ? `Pivots from ${view.from.label}: high ${num(view.from.high)}, low ${num(view.from.low)}, close ${num(view.from.close)}. ` : ""}Yahoo candles to ${when(tech.as_of)}${tech.error ? " (feed failing)" : ""}. Our own rules, not Kite's, so values can differ. Descriptive, not a buy or sell signal.`})];
-}
-// The day's stocks in play, with every number that put them there.
-function watchlistView() {
-  const w = data.watchlist;
-  if (!w) return [empty("No watchlist today. It is built once after 09:30.")];
-  const table = (rows, last) => el("div", {class: "kite scroll"}, el("table", {},
-    el("thead", {}, el("tr", {}, ...["Stock", "Side", "Volume x usual", "ATR %", "Range", "Stop", "Target", "Spread %", last]
-      .map((text, i) => el("th", {class: i > 1 && i < 8 ? "num" : null, text})))),
-    el("tbody", {}, ...rows.map(r => el("tr", {}, el("td", {}, el("b", {text: r.symbol})), el("td", {text: r.side || "-"}),
-      el("td", {class: "num", text: num(r.rvol)}), el("td", {class: "num", text: num(r.atr_pct)}),
-      el("td", {class: "num", text: r.or_low == null ? "-" : `${num(r.or_low)} - ${num(r.or_high)}`}),
-      el("td", {class: "num", text: num(r.stop)}), el("td", {class: "num", text: num(r.target)}), el("td", {class: "num", text: num(r.spread_pct)}),
-      el("td", {class: "why", text: last === "Against NIFTY %" ? num(r.vs_nifty) : r.why_not.join("; ")}))))));
-  return [el("p", {class: "small mute", text: `Built ${w.built_at.slice(11, 16)} from ${w.assessed} stocks${w.missing.length ? `, ${w.missing.length} without history` : ""}. Trade only a break of the range, in the side shown, before 11:30, at most 3 a day.`}),
-    w.list.length ? table(w.list, "Against NIFTY %") : empty("No stock passed every filter today. That means no trade."),
-    el("h2", {class: "block", text: "Highest volume that did not pass"}), table(w.rejected.slice(0, 8), "Why not")];
-}
-function gateStrip() {
-  const pill = (label, value, share) => el("span", {class: "gate" + (share >= .9 ? " full" : share >= .7 ? " near" : "")},
-    el("span", {class: "mute", text: label}), el("b", {text: value}));
-  const short = l => l.unit === "rs" ? `${rs(l.used)} / ${rs(l.limit)}` : `${l.used} / ${l.limit}`;
-  return el("div", {class: "gates"}, ...data.limits.map(l => pill(l.name, short(l), l.used / l.limit)),
-    pill("Min reward:risk", String(data.rules.min_reward_risk), 0));
-}
-function overview() {
-  const head = el("div", {class: "page"}, el("div", {class: "hero"}, el("span", {class: "mute", text: "Day P&L after charges"}),
-    el("span", {class: "fig " + tone(data.day_pnl), text: rs(data.day_pnl)}),
-    el("span", {class: "mute small", text: `booked ${rs(data.realised)}, open ${rs(data.unrealised)}`})), gateStrip());
-  const tabbar = tabs("board", [["positions", `Active (${data.positions.length})`], ["closed", `Closed (${closedToday().length})`], ["fills", `Fills (${data.fills.length})`], ["watch", `Watchlist (${data.watchlist ? data.watchlist.list.length : 0})`], ["index", "NIFTY chart"]]);
-  if (ui.board === "closed") return [head, tabbar, closedTable()];
-  if (ui.board === "watch") return [head, tabbar, ...watchlistView()];
-  if (ui.board === "fills") return [head, tabbar, fillsTable()];
-  if (ui.board === "index") return [head, tabbar, ...marketView()];
-  return [head, tabbar, positionTable(), selectedChart()];
-}
-
-function historyRows() {
-  const q = ui.q.toLowerCase();
-  return data.closed.filter(c => (ui.setup === "all" || c.setup === ui.setup)
-    && (ui.product === "all" || c.trade.product === ui.product) && (ui.side === "all" || c.trade.side === ui.side)
-    && (ui.result === "all" || (ui.result === "win" ? c.net > 0 : c.net <= 0))
-    && (!q || [c.setup, c.trade.name, c.symbols.join(" "), c.rationale, c.lesson, c.outcome].join(" ").toLowerCase().includes(q)));
-}
-const total = (rows, key) => rows.reduce((n, c) => n + c[key], 0);
-
-function summary(rows) {
-  const wins = rows.filter(c => c.net > 0).length;
-  const cell = (label, value, cls) => el("div", {}, el("span", {class: "small mute", text: label}), el("span", {class: "fig " + (cls || ""), text: value}));
-  const none = !rows.length;
-  return el("div", {class: "sum"}, cell("Trades", String(rows.length)), cell("Won / lost", none ? "-" : `${wins} / ${rows.length - wins}`),
-    cell("Gross", none ? "-" : rs(total(rows, "gross")), tone(total(rows, "gross"))), cell("Charges", none ? "-" : rs(-total(rows, "costs")), none ? "" : "down"),
-    cell("Net", none ? "-" : rs(total(rows, "net")), tone(total(rows, "net"))),
-    cell("Average R", none ? "-" : (rows.reduce((n, c) => n + c.net / c.risk, 0) / rows.length).toFixed(2), none ? "" : tone(total(rows, "net"))));
-}
-
-function breakdown(title, rows, keyOf) {
-  const groups = new Map();
-  for (const c of rows) { const k = keyOf(c); groups.set(k, [...(groups.get(k) || []), c]); }
-  return el("div", {}, el("h2", {text: title}), el("div", {class: "scroll"}, el("table", {},
-    el("thead", {}, el("tr", {}, ...["", "Trades", "Won", "Gross", "Charges", "Net"].map(t => el("th", {text: t})))),
-    el("tbody", {}, ...[...groups].map(([name, g]) => el("tr", {}, el("td", {text: name}), el("td", {text: g.length}), el("td", {text: g.filter(c => c.net > 0).length}),
-      el("td", {text: rs(total(g, "gross"))}), el("td", {text: rs(total(g, "costs"))}), el("td", {class: tone(total(g, "net")), text: rs(total(g, "net"))})))))));
-}
-
-function histCard(c) {
-  const lessons = data.lessons.filter(l => l.position_id === c.id);
-  const line = (label, value, cls) => [el("span", {class: cls || "", text: label}), el("span", {class: cls || "", text: value})];
-  const fact = (label, value) => el("div", {}, el("dt", {text: label}), el("dd", {text: value || "-"}));
-  const box = el("details", {class: "hist" + (c.net > 0 ? "" : " loss")},
-    el("summary", {}, el("b", {text: `${c.id}. ${c.trade.name}`}), badges(c.trade),
-      el("span", {class: "small mute", text: `${when(c.opened_at)} to ${c.closed_at.slice(11, 16)}, ${c.minutes} min`}),
-      el("span", {class: "small", text: exitText(c.exit_reason)}),
-      el("span", {class: "money"}, el("span", {class: "fig " + tone(c.net), text: rs(c.net)}), el("span", {class: "small mute", text: `${(c.net / c.risk).toFixed(2)} R`}))),
-    el("div", {class: "more"},
-      el("div", {class: "calc"}, ...line("Quantity", num(c.qty)), ...line("Entry", num(c.entry)), ...line("Exit", num(c.exit)),
-        ...line("Planned stop", num(c.stop)), ...line("Planned target", num(c.target)), ...line("Planned risk", rs(c.risk)),
-        ...line("Gross", rs(c.gross), "total " + tone(c.gross)), ...line("Charges", rs(-c.costs)), ...line("Net", rs(c.net), "total " + tone(c.net))),
-      fact(`Why it was taken (${c.setup})`, c.rationale), fact("What happened", c.outcome || "Not reviewed yet"),
-      fact("Lessons", lessons.map(l => `L${l.id}: ${l.lesson}`).join("\n") || "None logged")));
-  if (ui.open[c.id]) box.setAttribute("open", "");
-  box.addEventListener("toggle", () => { ui.open[c.id] = box.open; });
-  return box;
-}
-
-function historyTable() {
-  const rows = historyRows().slice().sort((a, b) => b.closed_at.localeCompare(a.closed_at));
-  if (!data.closed.length) return empty("No closed trades yet.");
-  return el("div", {}, summary(rows),
-    rows.length ? el("div", {class: "breaks"}, breakdown("By type", rows, c => c.trade.product), breakdown("By direction", rows, c => c.trade.side),
-      breakdown("By setup", rows, c => c.setup), breakdown("By how it ended", rows, c => exitText(c.exit_reason).split(":")[0])) : null,
-    el("h2", {text: "Every trade (click for the breakdown)"}), ...(rows.length ? rows.map(histCard) : [empty("No trade matches these filters.")]));
-}
-function paintHistory() { const box = $("rows"); if (box) box.replaceChildren(historyTable()); }
-
-function select(id, label, value, options, onchange) {
-  const s = el("select", {id, "aria-label": label}, ...options.map(([v, t]) => el("option", {value: v, text: t})));
-  s.value = value; s.onchange = () => onchange(s.value);
-  return s;
-}
-function search(placeholder, onchange) {
-  const i = el("input", {id: "q", type: "search", placeholder, "aria-label": placeholder});
-  i.value = ui.q; i.oninput = () => { ui.q = i.value; onchange(); };
-  return i;
-}
-
-function tabs(key, options) {
-  return el("div", {class: "tabs"}, ...options.map(([v, label]) => el("button", {"aria-pressed": ui[key] === v ? "true" : "false", text: label, onclick: () => { ui[key] = v; render(); }})));
-}
-function dayTable() {
-  if (!data.days.length) return empty("No days recorded yet.");
-  const open = d => { ui.date = d.date; go("decisions"); };
-  return el("div", {class: "scroll"}, el("table", {},
-    el("thead", {}, el("tr", {}, ...["Date", "Cycles", "Entries", "Rejected", "Closed", "Wins", "Charges", "Net"].map(t => el("th", {text: t})))),
-    el("tbody", {}, ...data.days.map(d => el("tr", {tabindex: "0", title: "Show this day's decisions", onclick: () => open(d)},
-      el("td", {text: d.date}), el("td", {text: d.cycles}), el("td", {text: d.entries}), el("td", {text: d.rejected}), el("td", {text: d.closed}),
-      el("td", {text: d.wins}), el("td", {text: rs(d.costs)}), el("td", {class: tone(d.net), text: rs(d.net)}))))));
-}
-function history_() {
-  const setups = Object.entries(data.report.by_setup), max = Math.max(1, ...setups.map(([, s]) => Math.abs(s.net)));
-  const bars = setups.map(([name, s]) => el("div", {class: "hbar"}, el("span", {text: `${name} (${s.trades})`}),
-    el("span", {}, el("div", {style: `width:${Math.abs(s.net) / max * 100}%;background:var(--${s.net >= 0 ? "up" : "down"})`})), el("span", {class: tone(s.net), text: rs(s.net)})));
-  const head = tabs("tab", [["trades", `Trades (${data.closed.length})`], ["days", `By day (${data.days.length})`], ["lessons", `Lessons (${data.lessons.length})`], ["performance", "Performance"]]);
-  if (ui.tab === "days") return [head, dayTable()];
-  if (ui.tab === "performance") return [head, el("div", {class: "cols"}, panel("Cumulative net after charges", lineChart(data.equity, "net", rs, "Needs at least two closed trades.")),
-    panel("Net by setup", ...(bars.length ? bars : [empty("No closed trades yet.")])))];
-  if (ui.tab === "lessons") {
-    return [head, ...(data.lessons.length ? data.lessons.map(l => el("div", {class: "position"},
-      el("div", {class: "row"}, el("b", {text: `L${l.id}, trade ${l.position_id}: ${l.setup}`}),
-        el("span", {class: "small mute", text: `${when(l.ts)}, logged while ${l.stage}`})),
-      el("div", {text: l.lesson}), l.outcome ? el("div", {class: "small mute", text: l.outcome}) : null))
-      : [empty("No lessons yet.")])];
-  }
-  const options = (key, all) => [["all", all], ...[...new Set(data.closed.map(c => c.trade[key]))].map(v => [v, v])];
-  return [head, el("div", {class: "filters"}, search("Search name, setup, lesson", paintHistory),
-      select("product", "Type", ui.product, options("product", "All types"), v => { ui.product = v; paintHistory(); }),
-      select("side", "Direction", ui.side, options("side", "All directions"), v => { ui.side = v; paintHistory(); }),
-      select("setup", "Setup", ui.setup, [["all", "All setups"], ...setups.map(([s]) => [s, s])], v => { ui.setup = v; paintHistory(); }),
-      select("result", "Result", ui.result, [["all", "Wins and losses"], ["win", "Wins"], ["loss", "Losses"]], v => { ui.result = v; paintHistory(); })),
-    el("div", {id: "rows"}, historyTable())];
-}
-
-function decisionList() {
-  const q = ui.q.toLowerCase();
-  const rows = data.decisions.filter(d => (ui.kind === "all" || kindOf(d) === ui.kind) && (ui.date === "all" || d.ts.startsWith(ui.date)) && (!q || (d.market_view + d.fno + d.equity + d.actions.map(actionText).join(" ")).toLowerCase().includes(q)));
-  return rows.length ? [decisionTable(rows)] : [empty("No decision matches.")];
-}
-const paintDecisions = () => { const box = $("rows"); if (box) box.replaceChildren(...decisionList()); };
-function decisions() {
-  return [el("div", {class: "page"}, checks()), el("div", {class: "filters page"}, search("Search Claude's reasoning", paintDecisions),
-    select("date", "Date", ui.date, [["all", "All days"], ...data.days.map(d => [d.date, d.date])], v => { ui.date = v; paintDecisions(); }),
-    select("kind", "Type", ui.kind, [["all", "All decisions"], ["traded", "Traded"], ["rejected", "Rejected by risk engine"], ["none", "No trade"]], v => { ui.kind = v; paintDecisions(); })),
-    el("div", {id: "rows"}, ...decisionList())];
-}
-
-const BUILT = "Running now.", PLAN = "Planned. Not built.";
-// [id, x, y, title, subtitle, detail, extra class]
-const ARCH = {
-  paper: {
-    note: "What runs today. Real money cannot move: there is no order code and the Kite order tools are blocked.",
-    zones: [[8, 8, 1084, 112, "Data in"], [8, 138, 1084, 232, "One cycle, about every 10 minutes, inside a Claude Code session"], [8, 388, 1084, 104, "Out"]],
-    nodes: [
-      ["kite", 30, 40, "Kite connector", "quotes and candles", "Free hosted Kite connector, read only here. Nifty 50 stocks and index levels, plus all Nifty 50 stocks for equity intraday."],
-      ["hook", 250, 40, "Capture hook", "stores every reply", "Writes replies straight to the ledger so no price is retyped by a model."],
-      ["yahoo", 890, 40, "Yahoo feed", "charts and estimates", "Unofficial. Used for the dashboard charts and the equity estimate, never stored, so it cannot affect a fill or decision."],
-      ["db", 470, 40, "SQLite ledger", "quotes, trades, lessons", "One local file holding quotes, positions, decisions and lessons."],
-      ["exits", 30, 180, "Exits", "stop, target, square-off", "Applied each cycle. A stale quote means no fill."],
-      ["review", 250, 180, "Review", "lesson before next entry", "Every closed trade needs an outcome and lesson before new entries are allowed."],
-      ["claude", 470, 180, "Claude analyst", "proposes or skips", "Reads state, playbook and lessons. Sends structured JSON. Never picks quantity."],
-      ["schema", 690, 180, "Schema check", "rejects bad JSON", "A proposal without the required fields, such as a stop, is refused."],
-      ["risk", 890, 180, "Risk engine", "limits, sizing, veto", "Deterministic code: per-trade risk, open risk, daily and weekly loss, liquidity, expiry, halt."],
-      ["fill", 890, 290, "Paper fill", "bid/ask, slippage, costs", "Buys at the ask, sells at the bid, adds slippage and Zerodha charges."],
-      ["lessons", 250, 290, "Playbook", "rules from 3+ trades", "journal/playbook.md and journal/lessons.md, read before each decision."],
-      ["dash", 470, 410, "This dashboard", "read only, this Mac", "Served on 127.0.0.1. It cannot trade."],
-      ["you", 690, 410, "You", "watch, halt", "Halt new entries with: .venv/bin/paperdesk halt", "you"]],
-    edges: [["M210 70H250"], ["M430 70H470"], ["M560 100V130H120V180"], ["M210 210H250"], ["M430 210H470"], ["M650 210H690"], ["M870 210H890"], ["M980 240V290"],
-      ["M340 240V290"], ["M430 320H560V240"], ["M890 320H600V410"], ["M1070 70H1086V484H560V470", "chart only"], ["M690 440H650"]]},
-  production: {
-    note: "How a live version would run. Dashed boxes are not built. You approve every order; Claude never gets order authority.",
-    zones: [[8, 8, 1084, 112, "Data in"], [8, 138, 1084, 232, "Always-on services on the Mac"], [8, 388, 1084, 104, "Control and oversight"]],
-    nodes: [
-      ["ws", 30, 40, "Kite Connect feed", "WebSocket ticks", "Paid plan, 500 rupees a month. Real ticks for stops and charts.", "planned"],
-      ["feedsvc", 250, 40, "Feed service", "auto-restart, heartbeat", "A launchd service. If the heartbeat goes stale, no new entries.", "planned"],
-      ["db", 470, 40, "Ledger + audit log", "backed up daily", "Same ledger as paper, plus backups and a replayable record of every decision.", "planned"],
-      ["stops", 30, 180, "Stop monitor", "every tick, no AI", "Deterministic. Protective stops also rest at the broker so they survive an outage.", "planned"],
-      ["claude", 250, 180, "Claude analyst", "proposals only", "Same analyst as paper. It can only propose.", "planned"],
-      ["risk", 470, 180, "Risk engine", "same code as paper", "The existing engine, with tighter real-money limits.", "planned"],
-      ["approve", 690, 180, "Phone approval", "you tap yes or no", "Every order waits for you. Approvals expire.", "you"],
-      ["exec", 890, 180, "Execution", "paper or Kite broker", "One interface, two brokers. Live needs an explicit flag and a passing track record.", "planned"],
-      ["zerodha", 890, 290, "Zerodha", "static IP required", "API orders must come from a registered static IP.", "planned"],
-      ["recon", 690, 290, "Reconciliation", "broker vs ledger", "Any mismatch halts trading and alerts you.", "planned"],
-      ["obs", 250, 410, "Grafana LGTM", "OTel, phone alerts", "Stale data, expired login, halt, loss limit, mismatch.", "planned"],
-      ["kill", 690, 410, "Kill switch", "block and flatten", "One command from the phone.", "planned"]],
-    edges: [["M210 70H250"], ["M430 70H470"], ["M300 100V140H120V180", "ticks"], ["M560 100V160H340V180"], ["M430 210H470"], ["M650 210H690"], ["M870 210H890"],
-      ["M980 240V290"], ["M890 320H870"], ["M690 320H665V125H640V100", "positions"], ["M120 240V440H250", "metrics"], ["M870 440H1086V210H1070", "block"]]}
-};
-const PRODUCTION_NEEDS = [
-  "A track record first: at least 30 closed paper trades with positive results after charges.",
-  "A static IP registered with Zerodha for API orders (Zerodha support, in force since 1 April 2026).",
-  "Press reports say an NSE circular of 20 November 2026 limits static IP access to retail traders who code their own system. I have not read the circular itself; confirm with Zerodha.",
-  "Kite Connect (500 rupees a month), a daily manual Zerodha login, and market orders with price protection.",
-  "Equity intraday only."];
-
-function diagram(arch) {
-  const W = 180, H = 60;
-  const root = svg("svg", {viewBox: "0 0 1100 500", role: "group", "aria-label": "Architecture diagram"});
-  const marker = svg("marker", {id: "arrow", viewBox: "0 0 10 10", refX: 9, refY: 5, markerWidth: 7, markerHeight: 7, orient: "auto"});
-  marker.append(svg("path", {d: "M0 0L10 5L0 10z", fill: "var(--mute)"}));
-  const defs = svg("defs", {}); defs.append(marker); root.append(defs);
-  const text = (x, y, value, cls) => { const t = svg("text", {x, y, class: cls || ""}); t.textContent = value; return t; };
-  for (const [x, y, w, h, label] of arch.zones) root.append(svg("rect", {x, y, width: w, height: h, rx: 8, class: "zone"}), text(x + 12, y + 18, label, "elabel"));
-  for (const [d, label] of arch.edges) {
-    root.append(svg("path", {d, class: "edge", "marker-end": "url(#arrow)"}));
-    if (label) {
-      const [x, y] = d.slice(1).split(/[HV]/)[0].split(" ").map(Number);
-      root.append(text(Math.min(x + 6, 1010), y > 300 ? y + 16 : y < 90 ? y + 52 : y + 16, label, "elabel"));
+function niftyChart(d) {
+  const c = d.candles; if (!c || c.length < 3) return empty("No NIFTY candles yet.");
+  const day = c.at(-1).ts.slice(0, 10), bars = c.filter(b => b.ts.startsWith(day));
+  const opening = bars.filter(b => b.ts.slice(11, 16) < "09:30");
+  const W = 1000, H = 230, hi = Math.max(...bars.map(b => b.high)), lo = Math.min(...bars.map(b => b.low)), pad = (hi - lo) * .08 || 1;
+  const y = v => H - (v - lo + pad) / (hi - lo + 2 * pad) * H, step = W / Math.max(bars.length, 12), root = svg("svg", {viewBox: `0 0 ${W} ${H}`, preserveAspectRatio: "none", role: "img", "aria-label": `NIFTY 5-minute candles for ${day}`});
+  if (opening.length) {
+    const orh = Math.max(...opening.map(b => b.high)), orl = Math.min(...opening.map(b => b.low));
+    for (const [v, t] of [[orh, "range high " + px(orh)], [orl, "range low " + px(orl)]]) {
+      root.append(svg("line", {x1: 0, x2: W, y1: y(v), y2: y(v), stroke: "var(--wait)", "stroke-dasharray": "6 5", "vector-effect": "non-scaling-stroke"}));
     }
   }
-  for (const [id, x, y, title, sub, , cls] of arch.nodes) {
-    const g = svg("g", {class: "node " + (cls || ""), tabindex: 0, role: "button", "aria-pressed": ui.node === id ? "true" : "false", "aria-label": `${title}: ${sub}`});
-    g.append(svg("rect", {x, y, width: W, height: H, rx: 8}), text(x + 12, y + 25, title), text(x + 12, y + 44, sub, "sub"));
-    g.onclick = () => { ui.node = id; render(); };
-    g.onkeydown = e => { if (e.key === "Enter") g.onclick(); };
-    root.append(g);
-  }
-  return el("div", {class: "arch"}, root);
-}
-function pipeline() {
-  const arch = ARCH[ui.arch], node = arch.nodes.find(n => n[0] === ui.node) || arch.nodes[0];
-  return [tabs("arch", [["paper", "Paper trading, running now"], ["production", "Production, planned"]]), el("p", {text: arch.note}), diagram(arch),
-    panel(node[3], el("p", {text: node[5]}), el("p", {class: "small mute", text: ui.arch === "paper" ? BUILT : PLAN})),
-    ui.arch === "production" ? panel("What has to be true before going live", el("ul", {}, ...PRODUCTION_NEEDS.map(t => el("li", {text: t})))) :
-      panel("How often it trades", el("p", {text: `It checks the market about every 10 minutes, roughly 35 times a day. It trades only when a setup triggers, with at most ${limit("Entries today")} new entries a day, ${limit("Open positions")} open positions and no new entries after 14:45. Many days may have no trade.`}))];
+  bars.forEach((b, i) => {
+    const x = i * step + step / 2, col = b.close >= b.open ? "var(--up)" : "var(--down)";
+    root.append(svg("line", {x1: x, x2: x, y1: y(b.high), y2: y(b.low), stroke: col, "stroke-width": 2, "vector-effect": "non-scaling-stroke"}),
+      svg("rect", {x: x - step * .3, width: step * .6, y: y(Math.max(b.open, b.close)), height: Math.max(2, Math.abs(y(b.open) - y(b.close))), fill: col}));
+  });
+  return el("div", {class: "chart"}, root, el("div", {class: "mute small", text: `NIFTY 5-minute, ${day}. Dashed lines: opening range ${opening.length ? px(Math.min(...opening.map(b => b.low))) + " to " + px(Math.max(...opening.map(b => b.high))) : "-"}.`}));
 }
 
-const limit = name => data.limits.find(l => l.name === name).limit;
-const RENDER = {overview, technicals, gates, history: history_, decisions, pipeline};
-function render() {
-  nav();
-  $("title").textContent = VIEWS.find(v => v[0] === ui.view)[1];
+function live(d) {
+  const clock = d.time.slice(11, 16), out = [], wl = d.watchlist;
+  out.push(el("div", {class: "hero"}, big("Day P&L", rs(d.day_pnl), tone(d.day_pnl)),
+    big("Open", String(d.positions.length)), big("NIFTY", `${px(last(d, "NIFTY 50"))} ${d.nifty_change_pct == null ? "" : (d.nifty_change_pct > 0 ? "+" : "") + d.nifty_change_pct + "%"}`)));
+  const cutoff = minutesTo(d.time, "11:30");
+  out.push(el("p", {class: "status", text: wl ? (cutoff > 0 ? `New entries allowed for ${cutoff} more minutes (until 11:30).` : "Entry window closed (after 11:30): manage open positions only.")
+    : clock < "09:30" ? "Waiting for the 09:30 watchlist build." : "No watchlist has been built today, so there are no entries."}));
+  const taken = new Set(d.positions.map(p => p.underlying));
+  const list = wl ? wl.list : [];
+  out.push(section("Watchlist", list.length ? el("div", {class: "grid"}, ...list.map(w => watchCard(d, w, taken.has(w.symbol))))
+    : empty(wl ? "No name passed the filters today. No trade is the plan." : "Not built yet.")));
+  if (wl && wl.rejected && wl.rejected.length) {
+    const why = el("details", {}, el("summary", {text: `Why the others failed (${wl.rejected.length})`}));
+    for (const r of wl.rejected.slice(0, 15)) why.append(el("p", {text: `${r.symbol} (${r.rvol}x volume): ${r.why_not.join("; ")}`}));
+    out.push(why);
+  }
+  out.push(section("Open positions", positions(d)));
+  out.push(section("Risk left", el("div", {class: "limits"}, ...pick(d, "Daily loss", "Open risk", "Entries today", "Open positions"))));
+  out.push(section("NIFTY", niftyChart(d)));
+  return out;
+}
+
+/* -------- review & trades -------- */
+const rOf = t => t.risk ? t.net / t.risk : 0;
+function stats(trades) {
+  const r = trades.map(rOf), n = r.length, mean = n ? r.reduce((a, b) => a + b, 0) / n : 0;
+  const sd = n > 1 ? Math.sqrt(r.reduce((a, b) => a + (b - mean) ** 2, 0) / (n - 1)) : 0;
+  return {n, mean, se: n > 1 ? sd / Math.sqrt(n) : null};
+}
+function curve(trades) {
+  const pts = []; let c = 0; for (const t of trades) { c += rOf(t); pts.push(c); }
+  if (pts.length < 2) return empty("The equity curve appears after two closed trades.");
+  const W = 1000, H = 200, lo = Math.min(0, ...pts), hi = Math.max(0, ...pts), pad = (hi - lo) * .1 || 1;
+  const y = v => H - (v - lo + pad) / (hi - lo + 2 * pad) * H, x = i => i / (pts.length - 1) * W;
+  const root = svg("svg", {viewBox: `0 0 ${W} ${H}`, preserveAspectRatio: "none", role: "img", "aria-label": `Cumulative result in R over ${pts.length} trades`});
+  root.append(svg("line", {x1: 0, x2: W, y1: y(0), y2: y(0), stroke: "var(--line)", "vector-effect": "non-scaling-stroke"}),
+    svg("polyline", {points: pts.map((v, i) => `${x(i)},${y(v)}`).join(" "), fill: "none", stroke: "var(--accent)", "stroke-width": 2.5, "vector-effect": "non-scaling-stroke"}));
+  return el("div", {class: "chart"}, root, el("div", {class: "mute small", text: `Cumulative R over ${pts.length} trades, now ${rr(pts.at(-1))}`}));
+}
+function tradeTable(trades) {
+  if (!trades.length) return empty("No closed trades.");
+  const rows = trades.map(t => el("tr", {},
+    el("td", {class: "l"}, el("b", {text: t.underlying}), el("div", {class: "mute small", text: `${t.setup} · ${t.closed_at.slice(5, 10)} ${hhmm(t.closed_at)}`})),
+    el("td", {class: tone(rOf(t)), text: rr(rOf(t))}), el("td", {class: tone(t.net), text: rs(t.net)}), el("td", {text: rs(t.costs)}),
+    el("td", {class: "l small", text: t.exit_reason === "target" ? "Target" : t.exit_reason === "stop" ? "Stop" : (t.exit_reason || "").replace(/^claude: /, "")}),
+    el("td", {class: "l small " + (t.outcome ? "" : "flag"), text: t.outcome ? "reviewed" : "UNREVIEWED"})));
+  return el("div", {class: "scroll"}, el("table", {}, el("thead", {}, el("tr", {}, ...["Trade", "R", "Net", "Charges", "Exit", "Review"].map((h, i) => el("th", {class: i === 0 || i > 3 ? "l" : "", text: h})))), el("tbody", {}, ...rows)));
+}
+function review(d) {
+  const today = d.time.slice(0, 10), all = d.closed.slice().sort((a, b) => a.closed_at < b.closed_at ? -1 : 1);
+  const mine = all.filter(t => t.closed_at.startsWith(today)), s = stats(all), gate = 500;
+  const out = [el("div", {class: "hero"}, big("Day P&L", rs(d.day_pnl), tone(d.day_pnl)), big("Closed today", String(mine.length)),
+    big("Charges today", rs(mine.reduce((a, t) => a + t.costs, 0))))];
+  out.push(section("Today's trades", tradeTable(mine.slice().reverse())));
+  out.push(section("Evidence so far", el("div", {class: "card"},
+    el("div", {class: "row"}, el("span", {text: "Trades toward the 500-trade gate"}), el("b", {text: `${s.n} of ${gate}`})),
+    el("div", {class: "meter"}, el("i", {style: `width:${Math.min(100, s.n / gate * 100)}%`})),
+    el("div", {class: "small mute", text: s.n < 30 ? `Expectancy ${rr(s.mean)}${s.se ? " ± " + s.se.toFixed(2) : ""}. Under 30 trades this says nothing either way.`
+      : `Expectancy ${rr(s.mean)} ± ${s.se == null ? "?" : s.se.toFixed(2)} (1 standard error). The gate needs at least +0.10R net and a t-statistic of 2.`}))));
+  out.push(section("Equity curve", curve(all)));
+  const un = all.filter(t => !t.outcome);
+  if (un.length) out.push(section("Needs your attention", el("div", {class: "card flag", text: `${un.length} closed trade(s) have no review yet.`})));
+  out.push(recentLessons(d, 3));
+  return out;
+}
+function trades(d) {
+  return [section("All closed trades", tradeTable(d.closed.slice().sort((a, b) => a.closed_at < b.closed_at ? 1 : -1))),
+    section("Fills", d.fills.length ? el("div", {class: "scroll"}, el("table", {}, el("thead", {}, el("tr", {}, ...["Time", "Side", "Stock", "Qty", "Price"].map((h, i) => el("th", {class: i < 3 ? "l" : "", text: h})))),
+      el("tbody", {}, ...d.fills.slice().reverse().map(f => el("tr", {}, el("td", {class: "l", text: f.ts.slice(5, 10) + " " + hhmm(f.ts)}), el("td", {class: "l", text: f.side}),
+        el("td", {class: "l", text: f.instrument}), el("td", {text: String(f.qty)}), el("td", {text: px(f.price)})))))) : empty("No fills."))];
+}
+
+const RENDER = {pre, live, review, trades};
+function draw() {
   if (!data) return;
-  const focus = document.activeElement && document.activeElement.id, y = scrollY;
-  $("view").replaceChildren(...RENDER[ui.view]().filter(Boolean));
-  if (focus && $(focus)) $(focus).focus();
-  scrollTo(0, y);
-  renderedAt = Date.now();
+  const auto = clockMode(data.time);
+  if (!manual) mode = auto;
+  $("modes").replaceChildren(...MODES.map(([id, label]) => el("button", {"aria-pressed": String(mode === id), text: label, onclick: () => { mode = id; manual = id !== auto; draw(); }})));
+  const h = health(data);
+  $("status").replaceChildren(el("i", {class: "dot " + (h.bad ? "bad" : "ok")}), document.createTextNode(`${h.text} · ${data.time.slice(11, 16)}${data.halted ? " · HALTED" : ""}`));
+  $("view").replaceChildren(...RENDER[mode](data));
 }
-function header() {
-  $("clock").textContent = `Read only, no real money. Updated ${when(data.time)} IST. Prices are as of the last cycle.`;
-  const late = data.last_cycle_age_seconds == null || data.last_cycle_age_seconds > 1500;
-  const s = $("status");
-  s.textContent = data.halted ? "Halted: " + data.halted : late ? "No recent decision" : `Decided ${ago(data.last_cycle_age_seconds)}`;
-  s.className = (data.halted ? "down" : late ? "warn" : "up");
-}
-function watcherHeader() {
-  const age = data.watcher_age_seconds, on = age != null && age < 60, w = $("watcher");
-  w.textContent = on ? "Price watcher on" : "Price watcher off";
-  w.className = on ? "up" : "warn";
-  w.title = "Free Yahoo watcher. It raises alerts only.";
-}
-function toast(text) { const t = el("div", {class: "toast", role: "status", text}); document.body.append(t); setTimeout(() => t.remove(), 5000); }
-
-async function tick() {
-  if (ui.paused) return;
+async function load() {
+  if (document.hidden) return;
   try {
-    const res = await fetch("/api", {cache: "no-store"});
-    if (!res.ok) throw new Error(await res.text());
-    data = await res.json();
-    header();
-    watcherHeader();
-    if (data.positions.some(p => p.structure === "EQ" && !stock[p.underlying])) liveTick();
-    const newest = data.decisions[0] && data.decisions[0].cycle_id;
-    if (lastCycle && newest !== lastCycle) toast("New decision logged");
-    lastCycle = newest;
-    const sig = JSON.stringify(data, (k, v) => k === "time" || k.endsWith("age_seconds") || k === "watcher_age_seconds" ? undefined : v);
-    const typing = document.activeElement && document.activeElement.matches("input,select");
-    if (!typing && (sig !== signature || Date.now() - renderedAt > 60000)) { signature = sig; render(); }
-  } catch (e) {
-    $("status").textContent = "Cannot reach the desk: " + e.message;
-    $("status").className = "down";
-  }
+    const r = await fetch("/api", {cache: "no-store"});
+    if (!r.ok) throw new Error(await r.text());
+    data = await r.json(); draw();
+  } catch (e) { $("status").textContent = "Cannot reach the desk: " + e.message; }
 }
-
-function route() {
-  const v = location.hash.slice(1);
-  ui.view = RENDER[v] ? v : "overview";
-  ui.q = "";
-  render();
-}
-$("pause").onclick = () => { ui.paused = !ui.paused; $("pause").setAttribute("aria-pressed", ui.paused); $("pause").textContent = ui.paused ? "Resume refresh" : "Pause refresh"; tick(); };
-function theme(t) { document.documentElement.dataset.theme = t; store.set("theme", t); }
-$("theme").onclick = () => theme(document.documentElement.dataset.theme === "dark" ? "light" : "dark");
-loadDays().then(() => data && render());
-liveTick();
-setInterval(liveTick, 10000);
-setInterval(techTick, 60000);
-theme(store.get("theme") || (matchMedia("(prefers-color-scheme: dark)").matches ? "dark" : "light"));
-addEventListener("hashchange", route);
-route();
-tick();
-setInterval(tick, 5000);
-estimateTick();
-setInterval(estimateTick, 30000);
+$("theme").onclick = () => {
+  const root = document.documentElement, dark = getComputedStyle(root).colorScheme === "dark" || root.dataset.theme === "dark";
+  root.dataset.theme = dark ? "light" : "dark"; store.set("theme", root.dataset.theme);
+};
+if (store.get("theme")) document.documentElement.dataset.theme = store.get("theme");
+load(); setInterval(load, 30000); document.addEventListener("visibilitychange", load);
 </script>
 </body>
 </html>

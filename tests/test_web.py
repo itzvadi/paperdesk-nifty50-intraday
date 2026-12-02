@@ -37,7 +37,7 @@ def test_server_is_read_only_and_refuses_foreign_hosts(desk):
     threading.Thread(target=server.serve_forever, daemon=True).start()
     url = f"http://127.0.0.1:{server.server_address[1]}"
     try:
-        assert "paperdesk" in urllib.request.urlopen(url + "/").read().decode()
+        assert "SV Investments and Trading" in urllib.request.urlopen(url + "/").read().decode()
         assert "positions" in json.load(urllib.request.urlopen(url + "/api"))
         for req in (urllib.request.Request(url + "/api", headers={"Host": "evil.example"}),
                     urllib.request.Request(url + "/api", data=b"x")):

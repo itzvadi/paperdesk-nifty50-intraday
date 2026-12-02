@@ -32,3 +32,26 @@ Not included yet: resting stop-entry orders filled from 1-minute candles (needs 
 Yahoo 5-minute bars, 2026-09-17 to 2026-12-01 (50 days), 40 trades: average -0.08R (standard error 0.19) with 0.03%
 slippage a side, -0.16R with 0.06%. Negative in both halves. Too few trades to accept or reject; no sign of an edge.
 The check flatters: stops inside the entry bar are ignored, spread filter assumed passed, today's index members used.
+
+## Review 2026-12-02 (research + Opus advisor) - outcome
+Research: popular Indian setups (15-min ORB, VWAP pullback) have no independent net-of-cost test on NSE; the only strong
+evidence is the US "stocks in play" paper (commissions only). SEBI: ~71% of individual intraday cash traders lose.
+Nothing in public GitHub repos (claude trading skills, fenix, OpenAlgo) carries verified results; none adopted.
+
+Decisions (rules unchanged until the harness says otherwise):
+- Biggest weakness is measurement, not parameters: Nifty 50 gives about 0-2 qualifying names a day, so live paper alone
+  needs years for 500 trades. **Next build: a replay harness** over multi-year Kite history (5/15-minute, Nifty 100 if
+  possible), stop wins inside a bar, real charges at intended size, 0.05% slippage a side (0.10% stress).
+- Pre-registered comparisons in the harness (decide once, not per trade): 2R target vs hold to 15:15; NIFTY regime
+  filter on/off (longs only while NIFTY is above its opening-range midpoint, shorts the reverse); share of the edge from
+  10:00-11:30 breaks (decides the 10:00 cutoff).
+- Rejected for now: VWAP pullback as a second setup, partial exits, Supertrend, gap filter, third-party skill/agent repos,
+  any code that places real orders.
+- Paper should simulate the intended real size and costs. At Rs 1 lakh unlevered, round-trip costs are about 0.35R, which
+  likely erases a small edge; going live needs a bigger notional (the user's explicit decision) or not at all.
+- Gate to production, all required: harness >= 500 trades over 2+ years, net expectancy >= +0.10R after real-size costs,
+  t >= 2, positive each year, positive at 2x slippage; then 60 forward paper sessions within 1 SE; then smallest real
+  size for 3 months with a stop rule set in advance.
+- Config limits (max_entries_per_day 20, max_positions 10, max_open_risk 8%) do not bind; matching them to the strategy
+  (3 and 3) is the user's call.
+- Dashboard rebuilt as three clock-driven modes (pre-open, live, review) plus a trades list.
