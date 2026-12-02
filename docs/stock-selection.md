@@ -55,3 +55,18 @@ Decisions (rules unchanged until the harness says otherwise):
 - Config limits (max_entries_per_day 20, max_positions 10, max_open_risk 8%) do not bind; matching them to the strategy
   (3 and 3) is the user's call.
 - Dashboard rebuilt as three clock-driven modes (pre-open, live, review) plus a trades list.
+
+## Replay on one year of Kite 15-minute history (2026-12-02)
+`paperdesk/replay.py`, run with `research/run_replay.py`; results in `research/replay-2026-12-02.json`.
+238 sessions (2025-12-15 to 2026-12-01), TMPV excluded (price discontinuity), point-in-time watchlist, stop wins inside a bar,
+real charges, 15-minute bars only (entry-bar target skipped, so slightly pessimistic).
+| variant | trades | avg R | t |
+|---|---|---|---|
+| base (2R, 11:30, 0.05%/side, Rs 10 lakh) | 152 | -0.12 | -1.35 |
+| 0.10%/side slippage | 152 | -0.25 | -2.75 |
+| zero slippage | 152 | +0.00 | 0.05 |
+| hold to 15:15 | 152 | -0.14 | -1.54 |
+| NIFTY regime filter | 79 | -0.18 | -1.44 |
+| entry cutoff 10:00 | 120 | -0.13 | -1.27 |
+| Rs 1 lakh capital | 152 | -0.18 | -2.01 |
+Reading: before slippage the setup is flat; after realistic costs it is negative. No pre-registered variant helps. It fails the production gate.
