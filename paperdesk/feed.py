@@ -81,8 +81,8 @@ class Feed:
         return self._get("interval=1m&range=1d", 5, ttl=10, symbol=symbol)
 
     def technical_bars(self, symbol: str) -> tuple[dict, dict]:
-        """(5-minute bars for a month, daily bars for six months) for a stock or NIFTY / BANKNIFTY."""
-        index = {"NIFTY": INDEX, "BANKNIFTY": "%5ENSEBANK"}.get(symbol)
+        """(5-minute bars for a month, daily bars for six months) for a stock or NIFTY."""
+        index = {"NIFTY": INDEX}.get(symbol)
         code = index or urllib.parse.quote(f"{symbol}.NS", safe="")
         return (self._get("interval=5m&range=1mo", 5, ttl=60, symbol=code),
                 self._get("interval=1d&range=6mo", 5, ttl=900, symbol=code))

@@ -1,1 +1,1 @@
-"""Paper-only F&O desk. Nothing in this package can reach a broker."""
+"""Paper-only equity intraday desk. Nothing in this package can reach a broker."""

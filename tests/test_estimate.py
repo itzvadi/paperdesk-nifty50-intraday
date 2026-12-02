@@ -7,7 +7,6 @@ import pytest
 
 from paperdesk import feed as feed_module
 from paperdesk import web
-from tests.test_engine import buy_option, submit as submit_fno
 from tests.test_equity import put, submit, trade
 from tests.test_feed import reply
 
@@ -49,12 +48,6 @@ def test_no_estimate_when_the_kite_price_is_newer(desk, clock):
     clock.now = clock.now.replace(minute=6)
     put(desk, clock)
     assert web.estimates(desk, yahoo(990.0, at))["estimates"] == {}
-
-
-def test_no_estimate_for_fno(desk, feed):
-    feed(ce1=(99.9, 100.0))
-    submit_fno(desk, buy_option())
-    assert web.estimates(desk, yahoo(1.0, desk.now()))["estimates"] == {}
 
 
 def test_estimate_endpoint_stores_nothing(desk, clock):

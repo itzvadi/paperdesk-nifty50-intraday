@@ -100,14 +100,6 @@ def test_square_off_reminder_and_silence_outside_market_hours(desk, clock):
     assert w.poll() == []
 
 
-def test_option_positions_are_declared_unwatched(desk, clock, feed):
-    from tests.test_engine import buy_option
-    feed(ce1=(99.9, 100.0))
-    desk.submit({"cycle_id": "o1", "market_view": "v", "decisions": [buy_option()]})
-    w = watch.Watcher(desk, Prices(clock))
-    assert "NOT WATCHED" in w.poll()[0] and w.poll() == []
-
-
 def test_watcher_never_changes_the_book_and_leaves_a_heartbeat(desk, clock):
     from paperdesk import web
     feed, w = setup(desk, clock)

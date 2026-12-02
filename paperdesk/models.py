@@ -16,34 +16,11 @@ class _Strict(BaseModel):
 
 class _Open(_Strict):
     action: Literal["open"]
-    setup: Text                 # short reusable tag, e.g. "trend-pullback"; results are grouped by it
+    setup: Text                 # short reusable tag, e.g. "orb15"; results are grouped by it
     rationale: Text
     invalidation: Text
     lessons_applied: list[str] = []
     horizon: Literal["intraday", "positional"] = "intraday"
-
-
-class OpenFuture(_Open):
-    structure: Literal["FUT"]
-    symbol: Text
-    side: Literal["BUY", "SELL"]
-    stop: Price
-    target: Price
-
-
-class OpenOption(_Open):
-    structure: Literal["OPTION"]   # bought options only; no naked selling
-    symbol: Text
-    stop: Price                    # premium
-    target: Price                  # premium
-
-
-class OpenSpread(_Open):
-    structure: Literal["SPREAD"]
-    buy: Text
-    sell: Text
-    stop_loss_pct: float = Field(50, gt=0, le=100)    # of the spread's maximum loss
-    take_profit_pct: float = Field(60, gt=0, le=100)  # of the spread's maximum profit
 
 
 class OpenEquity(_Open):
@@ -71,6 +48,5 @@ class Batch(_Strict):
     cycle_id: Text
     market_view: Text
     levels: list[Level] = []
-    fno: str = ""      # this cycle's F&O verdict and why
     equity: str = ""   # this cycle's equity verdict and why
-    decisions: list[OpenFuture | OpenOption | OpenSpread | OpenEquity | Close]
+    decisions: list[OpenEquity | Close]

@@ -6,22 +6,23 @@ import urllib.request
 import pytest
 
 from paperdesk import web
-from tests.test_engine import buy_option, lose_once, submit
+from tests.test_engine import lose_once, submit
+from tests.test_equity import trade
 
 
 def test_snapshot_shows_open_position_with_last_known_price_even_when_stale(desk, feed, clock):
-    feed(ce1=(99.9, 100.0))
-    submit(desk, buy_option())
+    feed(infy=(999.9, 1000.0))
+    submit(desk, trade())
     clock.now = clock.now.replace(minute=30)
     p = web.snapshot(desk)["positions"][0]
-    assert p["last"] == 99.9 and p["age_seconds"] == 1800
+    assert p["last"] == 999.9 and p["age_seconds"] == 1800
     assert p["open_pnl"] < 0
 
 
 def test_snapshot_has_history_decisions_equity_and_last_cycle(desk, feed):
     lose_once(desk, feed, "c1")
     s = web.snapshot(desk)
-    assert s["closed"][0]["setup"] == "breakout" and s["closed"][0]["net"] < 0
+    assert s["closed"][0]["setup"] == "orb" and s["closed"][0]["net"] < 0
     assert s["equity"][-1]["net"] == s["closed"][0]["net"]
     assert s["decisions"][0]["cycle_id"] == "c1" and s["decisions"][0]["market_view"] == "v"
     assert s["last_cycle_age_seconds"] == 0
@@ -49,8 +50,8 @@ def test_server_is_read_only_and_refuses_foreign_hosts(desk):
 
 
 def test_snapshot_reports_how_much_of_each_limit_is_used(desk, feed):
-    feed(ce1=(99.9, 100.0))
-    submit(desk, buy_option())
+    feed(infy=(999.9, 1000.0))
+    submit(desk, trade())
     lim = {x["name"]: x for x in web.snapshot(desk)["limits"]}
     assert lim["Open risk"]["limit"] == 40_000 and 0 < lim["Open risk"]["used"] <= 10_000
     assert lim["Open positions"] == {"name": "Open positions", "used": 1, "limit": 4, "unit": ""}
@@ -72,8 +73,8 @@ def test_levels_claude_is_waiting_for_come_from_the_latest_decision(desk, clock)
     desk.submit({"cycle_id": "a", "market_view": "v", "levels": [{"price": 1, "label": "old"}], "decisions": []})
     clock.now = clock.now.replace(minute=10)
     desk.submit({"cycle_id": "b", "market_view": "v", "decisions": [],
-                 "levels": [{"price": 25850, "label": "break: bear put spread"}]})
-    assert web.snapshot(desk)["levels"] == [{"price": 25850, "label": "break: bear put spread"}]
+                 "levels": [{"price": 25850, "label": "break: opening range high"}]})
+    assert web.snapshot(desk)["levels"] == [{"price": 25850, "label": "break: opening range high"}]
 
 
 def test_hook_passes_the_request_so_candles_are_stored(tmp_path):
@@ -122,14 +123,6 @@ def test_server_serves_candles_from_the_feed_without_storing_them(desk):
     assert desk.db.execute("SELECT COUNT(*) FROM candles").fetchone()[0] == 0
 
 
-def test_every_trade_says_what_kind_it_is(desk, feed, clock):
-    from tests.test_engine import spread
-    feed(ce1=(99.9, 100.0), ce2=(40.0, 40.05))
-    submit(desk, spread())
-    t = web.snapshot(desk)["positions"][0]["trade"]
-    assert t == {"product": "Option spread", "side": "Bull call spread", "horizon": "Intraday", "name": "NIFTY"}
-
-
 def test_equity_trade_label_and_stock_chart_endpoint(desk, clock):
     from paperdesk import feed as feed_module
     from tests.test_equity import put, trade
@@ -153,49 +146,47 @@ def test_equity_trade_label_and_stock_chart_endpoint(desk, clock):
 
 
 def test_one_pnl_number_everywhere_and_it_includes_exit_charges(desk, feed):
-    feed(ce1=(99.9, 100.0))
-    submit(desk, buy_option())
+    feed(infy=(999.9, 1000.0))
+    submit(desk, trade())
     snap = web.snapshot(desk)
     p = snap["positions"][0]
     assert p["open_pnl"] == desk.state()["positions"][0]["open_pnl"] == snap["day_pnl"] == snap["unrealised"]
     # sell at bid less slippage, minus entry and exit charges
-    gross = (round(99.9 * 0.999, 2) - 100.10) * 260
+    gross = (round(999.9 * 0.9998, 2) - 1000.20) * 199
     assert p["open_pnl"] < gross - 50
 
 
 def test_stale_quote_is_not_displayed_as_a_full_loss(desk, feed, clock):
-    feed(ce1=(99.9, 100.0))
-    submit(desk, buy_option())
+    feed(infy=(999.9, 1000.0))
+    submit(desk, trade())
     clock.now = clock.now.replace(minute=30)
     snap = web.snapshot(desk)
-    assert -500 < snap["day_pnl"] < 0 and snap["positions"][0]["age_seconds"] == 1800
+    assert -400 < snap["day_pnl"] < 0 and snap["positions"][0]["age_seconds"] == 1800
 
 
-def test_each_decision_keeps_separate_fno_and_equity_verdicts(desk):
-    desk.submit({"cycle_id": "a", "market_view": "v", "decisions": [],
-                 "fno": "No trade: between levels", "equity": "Holding BSE"})
+def test_each_decision_keeps_its_equity_verdict(desk):
+    desk.submit({"cycle_id": "a", "market_view": "v", "decisions": [], "equity": "NO TRADE: empty watchlist"})
     submit(desk, cycle="b")
-    old, new = web.snapshot(desk)["decisions"]
-    assert (new["fno"], new["equity"]) == ("No trade: between levels", "Holding BSE")
-    assert (old["fno"], old["equity"]) == ("", "")
+    newest, first = web.snapshot(desk)["decisions"]
+    assert newest["equity"] == "" and first["equity"] == "NO TRADE: empty watchlist" and "fno" not in first
 
 
 def test_history_rows_carry_everything_needed_for_a_breakdown(desk, feed, clock):
-    feed(ce1=(99.9, 100.0))
-    submit(desk, buy_option())
+    feed(infy=(999.9, 1000.0))
+    submit(desk, trade())
     clock.now = clock.now.replace(minute=14)
-    feed(ce1=(79, 79.1))
+    feed(infy=(979, 979.1))
     desk.mark()
     c = web.snapshot(desk)["closed"][0]
     assert c["gross"] == pytest.approx(c["net"] + c["costs"])
-    assert (c["stop"], c["target"], c["rationale"], c["minutes"]) == (80, 140, "r", 14)
+    assert (c["stop"], c["target"], c["rationale"], c["minutes"]) == (990, 1030, "r", 14)
 
 
 def test_an_after_close_quote_without_bid_or_ask_is_valued_at_the_last_price(desk, feed):
-    feed(ce1=(99.9, 100.0))
-    submit(desk, buy_option())
-    feed(ce1=(0, 0, 105.0))
+    feed(infy=(999.9, 1000.0))
+    submit(desk, trade())
+    feed(infy=(0, 0, 1005.0))
     s = web.snapshot(desk)
     p = s["positions"][0]
-    assert p["last"] == 105.0 and 0 < p["open_pnl"] < 5 * 260 * 2 and s["day_pnl"] == p["open_pnl"]
-    assert s["book"][0]["exit"] == pytest.approx(105 * 0.999, abs=0.01)
+    assert p["last"] == 1005.0 and 0 < p["open_pnl"] < 5 * 199 * 2 and s["day_pnl"] == p["open_pnl"]
+    assert s["book"][0]["exit"] == pytest.approx(1005 * 0.9998, abs=0.01)

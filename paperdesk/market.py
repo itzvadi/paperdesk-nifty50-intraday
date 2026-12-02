@@ -3,9 +3,9 @@ import json
 from datetime import datetime
 
 
-def parse(payload) -> tuple[dict, list]:
-    """Walk any reply shape (MCP text blocks, search results, option chains)."""
-    quotes, instruments = {}, []
+def parse(payload) -> dict:
+    """Walk any reply shape (MCP text blocks, nested data) and collect the timestamped quotes."""
+    quotes = {}
 
     def walk(o):
         if isinstance(o, str):
@@ -18,8 +18,6 @@ def parse(payload) -> tuple[dict, list]:
             for x in o:
                 walk(x)
         elif isinstance(o, dict):
-            if o.get("expiry_date") and o.get("lot_size") and o.get("tradingsymbol"):
-                instruments.append(o)
             for k, v in o.items():
                 if ":" in str(k) and isinstance(v, dict) and "last_price" in v:
                     quotes[k] = _quote(v)
@@ -27,7 +25,7 @@ def parse(payload) -> tuple[dict, list]:
                     walk(v)
 
     walk(payload)
-    return {k: q for k, q in quotes.items() if q}, instruments
+    return {k: q for k, q in quotes.items() if q}
 
 
 def candles(payload, request: dict | None) -> list[tuple]:

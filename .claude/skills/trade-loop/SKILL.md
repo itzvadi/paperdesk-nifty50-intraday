@@ -21,7 +21,7 @@ nothing more: run this cycle, price from Kite, and let `mark` decide exits. A le
 2. **State.** `.venv/bin/paperdesk state`. Read `journal/playbook.md` and the `lessons` list in the output.
 3. **Fetch data** with the Kite `market` tool. A hook feeds replies to the desk; wait for its
    "paperdesk captured N quotes" note. If it says FAILED or no note appears, stop and tell the user.
-   - `mode=quote`: `NSE:NIFTY 50`, `NSE:NIFTY BANK`, `NSE:INDIA VIX`, every symbol of every open position.
+   - `mode=quote`: `NSE:NIFTY 50`, `NSE:INDIA VIX`, every symbol of every open position.
    - Every cycle: `mode=historical`, `instrument_token` 256265, `interval` 5minute, today from 09:15 (it draws the
      dashboard chart). Once a day also `interval` day for the last 10 days (previous close).
    - If a call needs login, use `session` and give the user the login link. Do not trade without data.

@@ -6,17 +6,7 @@ import sys
 import pytest
 
 from paperdesk.costs import leg_cost
-from tests.conftest import ROOT
-
-INFY = "NSE:INFY"
-
-
-def equity_quote(clock, bid, ask, volume=2_000_000, avg=None, prev=1000.0):
-    ts = clock.now.isoformat()
-    last = (bid + ask) / 2
-    return {"timestamp": ts, "last_trade_time": ts, "last_price": last, "average_price": avg or last, "volume": volume,
-            "ohlc": {"open": prev, "high": last + 5, "low": last - 5, "close": prev},
-            "depth": {"buy": [{"price": bid, "quantity": 500}], "sell": [{"price": ask, "quantity": 500}]}}
+from tests.conftest import INFY, ROOT, equity_quote
 
 
 def trade(side="BUY", stop=990, target=1030, symbol=INFY, **kw):

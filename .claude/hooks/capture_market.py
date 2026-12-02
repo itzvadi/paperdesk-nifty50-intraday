@@ -11,7 +11,7 @@ compact = None
 try:
     event = json.load(sys.stdin)
     done = open_desk().ingest(event.get("tool_response"), event.get("tool_input"))
-    msg = f"paperdesk captured {done['quotes']} quotes, {done['instruments']} instruments, {done['candles']} candles"
+    msg = f"paperdesk captured {done['quotes']} quotes, {done['candles']} candles"
     if done["quotes"] > 10:  # keep bulk replies out of the model's context; `paperdesk screen` summarises them
         compact = [{"type": "text", "text": f"{msg}. Read them with: .venv/bin/paperdesk screen"}]
     elif done["candles"] > 90:  # long histories are for the code (watchlist, technicals), not for reading

@@ -3,7 +3,6 @@ import pytest
 
 from paperdesk import web
 from paperdesk.costs import leg_cost
-from tests.test_engine import spread, submit as submit_fno
 from tests.test_equity import put, submit, trade
 
 
@@ -18,15 +17,6 @@ def test_equity_trade_shows_reward_to_risk_after_charges_and_current_r(desk, clo
     assert p["plan_rr"] == pytest.approx(win / loss, abs=0.01)
     assert p["now_r"] == pytest.approx(p["open_pnl"] / p["risk"], abs=0.01)
     assert (p["stop_price"], p["target_price"]) == (1010, 970)
-
-
-def test_spread_levels_are_shown_as_net_premium(desk, feed):
-    feed(ce1=(99.9, 100.0), ce2=(40.0, 40.05))
-    submit_fno(desk, spread())
-    p = web.snapshot(desk)["positions"][0]
-    assert p["stop_price"] == pytest.approx(p["entry"] + p["stop"])
-    assert p["target_price"] == pytest.approx(p["entry"] + p["target"])
-    assert 0 < p["plan_rr"] < p["target"] / -p["stop"]  # charges make it worse than the raw ratio
 
 
 def test_snapshot_states_the_fixed_rules(desk):

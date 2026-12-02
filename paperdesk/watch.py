@@ -60,10 +60,6 @@ class Watcher:
             self.last_nifty = nifty
 
         for p in positions:
-            if p["structure"] != "EQ":
-                self._once(out, f"unwatched{p['id']}", f"NOT WATCHED: position {p['id']} is F&O; its premium stop and "
-                           "target are only checked by the trade cycle.")
-                continue
             price = self._price(p["underlying"])
             if price is None:
                 ok = False
