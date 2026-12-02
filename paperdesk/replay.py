@@ -162,7 +162,6 @@ def run_gaps(stocks: dict, nifty: dict, mode: str, min_gap: float, slip: float, 
                 span = first["high"] - first["low"]
                 if span / first["close"] * 100 < 0.3:
                     continue
-                level = first["high"] if up else first["low"]
                 plan = {"side": "BUY" if up else "SELL", "or_high": first["high"], "or_low": first["low"],
                         "stop": first["low"] if up else first["high"]}
                 t = simulate(plan, later, slip, target_r, "11:30", capital)
