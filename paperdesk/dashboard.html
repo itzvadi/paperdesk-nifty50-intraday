@@ -30,7 +30,7 @@ header{background:var(--card);border-bottom:1px solid var(--line);position:stick
 .right{margin-left:auto;display:flex;gap:14px;align-items:center;color:var(--mute);font-size:13px}
 .dot{display:inline-block;width:9px;height:9px;border-radius:50%;background:var(--mute);margin-right:6px}
 .dot.ok{background:var(--up)}.dot.bad{background:var(--down)}
-main{padding-block:20px 60px}
+main{padding-block:32px 60px}
 h1,h2{margin:0}
 h2{font-size:13px;font-weight:600;color:var(--mute);text-transform:uppercase;letter-spacing:.05em;margin:28px 0 10px}
 .status{font-size:17px;margin-bottom:18px}
@@ -160,12 +160,12 @@ function watchCard(d, w, traded) {
   const now = last(d, w.symbol), t = trigger(w), unit = Math.abs(t - w.stop);
   const sign = w.side === "BUY" ? 1 : -1;
   let state = "wait", label = "waiting", line = "no quote yet";
-  if (traded) { state = "up"; label = "taken"; line = "position open"; }
+  if (traded) { const p = d.positions.find(x => x.underlying === w.symbol); state = "up"; label = "taken"; line = p && p.now_r != null ? `in a trade, ${rr(p.now_r)}` : "in a trade"; }
   else if (now != null) {
     const away = (t - now) * sign / unit;       // R still to travel before the range breaks
     const beyondStop = (now - w.stop) * sign <= 0;
     if (beyondStop) { state = "down"; label = "invalid"; line = "through the stop level"; }
-    else if (away <= 0) { state = "up"; label = "broken"; line = "range broken, check entry rules"; }
+    else if (away <= 0) { state = "up"; label = "broken"; line = `${(-away).toFixed(2)}R past the trigger`; }
     else { line = `${away.toFixed(2)}R below the trigger`.replace("below", w.side === "BUY" ? "below" : "above"); }
   }
   return el("div", {class: "card " + (state === "up" ? "go" : state === "down" ? "dead" : "")},
