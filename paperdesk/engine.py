@@ -1,8 +1,10 @@
 """The deterministic desk: risk rules, simulated fills, ledger. It has no path to a broker."""
+import fcntl
 import json
 import math
 import re
 import sqlite3
+from contextlib import contextmanager
 from datetime import datetime, time, timedelta, timezone
 from pathlib import Path
 
@@ -14,9 +16,12 @@ from .models import Batch, Close, OpenEquity
 IST = timezone(timedelta(hours=5, minutes=30))
 NIFTY = "NSE:NIFTY 50"
 MIN_SAMPLE = 30
+SETUP_LESSONS = 5      # newest lessons on the setup a new entry must cite, besides the three newest of any kind
+BAR_INTERVALS = "('1minute','5minute','15minute')"
 
 SCHEMA = """
 CREATE TABLE IF NOT EXISTS quotes(symbol TEXT PRIMARY KEY, data TEXT);
+CREATE TABLE IF NOT EXISTS kite_quotes(symbol TEXT PRIMARY KEY, data TEXT);
 CREATE TABLE IF NOT EXISTS candles(token INTEGER, interval TEXT, ts TEXT, open REAL, high REAL, low REAL, close REAL,
   volume REAL, PRIMARY KEY(token, interval, ts));
 CREATE TABLE IF NOT EXISTS decisions(cycle_id TEXT PRIMARY KEY, ts TEXT, payload TEXT, quotes TEXT, results TEXT);
@@ -28,6 +33,8 @@ CREATE TABLE IF NOT EXISTS reviews(position_id INTEGER PRIMARY KEY, ts TEXT, set
   outcome TEXT, lesson TEXT);
 CREATE TABLE IF NOT EXISTS lessons(id INTEGER PRIMARY KEY, ts TEXT, position_id INTEGER, setup TEXT,
   stage TEXT, lesson TEXT);
+CREATE TABLE IF NOT EXISTS tickets(id INTEGER PRIMARY KEY, created TEXT, cycle_id TEXT, decision TEXT, status TEXT,
+  decided TEXT, result TEXT);
 CREATE TABLE IF NOT EXISTS watchlists(day TEXT PRIMARY KEY, built_at TEXT, builds INTEGER, data TEXT);
 """
 
@@ -50,14 +57,66 @@ class Desk:
         self.db.row_factory = sqlite3.Row
         self.db.execute("PRAGMA journal_mode=WAL")
         self.db.executescript(SCHEMA)
+        self._lock_depth = 0
         if "volume" not in [c["name"] for c in self.db.execute("PRAGMA table_info(candles)")]:
             self.db.execute("ALTER TABLE candles ADD COLUMN volume REAL")
             self.db.commit()
 
     # ------------------------------------------------------------ data
 
+    @contextmanager
+    def lock(self):
+        """Cross-process lock so the collector and a Claude cycle never gate, fill or close at the same moment."""
+        if self._lock_depth:
+            yield
+            return
+        with (self.dir / "desk.lock").open("w") as f:
+            fcntl.flock(f, fcntl.LOCK_EX)
+            self._lock_depth = 1
+            try:
+                yield
+            finally:
+                self._lock_depth = 0
+
+    def put_quotes(self, quotes: dict) -> int:
+        """Quotes from the INDmoney collector, in the engine's shape, keyed like 'NSE:INFY'."""
+        with self.db:
+            self.db.executemany("INSERT OR REPLACE INTO quotes VALUES(?,?)", [(k, json.dumps(q)) for k, q in quotes.items()])
+        return len(quotes)
+
+    def put_candles(self, rows: list[tuple]) -> int:
+        with self.db:
+            self.db.executemany("INSERT OR REPLACE INTO candles(token,interval,ts,open,high,low,close,volume) "
+                                "VALUES(?,?,?,?,?,?,?,?)", rows)
+        return len(rows)
+
+    def _index_token(self) -> int:
+        return int(self.cfg["market"].get("index_token", 256265))
+
+    def xcheck(self, max_pct: float = 0.5) -> dict:
+        """Compare fresh Kite prices with fresh collector prices. A large gap halts entries."""
+        age, worst, n = self.cfg["market"]["max_quote_age_seconds"], 0.0, 0
+        for r in self.db.execute("SELECT symbol, data FROM kite_quotes"):
+            mine = self.db.execute("SELECT data FROM quotes WHERE symbol=?", (r["symbol"],)).fetchone()
+            if not mine:
+                continue
+            k, c = json.loads(r["data"]), json.loads(mine["data"])
+            if stale(k, self.now(), age) or stale(c, self.now(), age) or not c["last"]:
+                continue
+            n += 1
+            worst = max(worst, abs(k["last"] - c["last"]) / c["last"] * 100)
+        halted = worst > max_pct
+        if halted:
+            self.halt(f"price cross-check failed: Kite and INDmoney differ by {worst:.2f}%")
+        return {"checked": n, "worst_pct": round(worst, 3), "halted": halted}
+
     def ingest(self, payload, request: dict | None = None) -> dict:
         quotes = parse(payload)
+        if self.cfg.get("data", {}).get("source") == "indmoney":  # Kite is a cross-check only; never overwrite collector data
+            with self.db:
+                for k, q in quotes.items():
+                    self.db.execute("INSERT OR REPLACE INTO kite_quotes VALUES(?,?)", (k, json.dumps(q)))
+            return {"quotes": len(quotes), "candles": 0}
         bars = candles(payload, request)
         with self.db:
             for k, q in quotes.items():
@@ -65,26 +124,28 @@ class Desk:
             self.db.executemany("INSERT OR REPLACE INTO candles(token,interval,ts,open,high,low,close,volume) VALUES(?,?,?,?,?,?,?,?)", bars)
         return {"quotes": len(quotes), "candles": len(bars)}
 
-    def _quote(self, symbol) -> dict:
+    def _quote(self, symbol, stale_ok=False) -> dict:
         r = self.db.execute("SELECT data FROM quotes WHERE symbol=?", (symbol,)).fetchone()
         if not r:
             raise Reject(f"no quote for {symbol} (use mode=quote)")
         q = json.loads(r["data"])
-        if stale(q, self.now(), self.cfg["market"]["max_quote_age_seconds"]):
+        if not stale_ok and stale(q, self.now(), self.cfg["market"]["max_quote_age_seconds"]):
             raise Reject(f"stale quote for {symbol} (as of {q['ts']})")
         return q
 
     def _market_open(self, until: str) -> bool:
         n = self.now()
-        return n.weekday() < 5 and _t(self.cfg["market"]["open"]) <= n.time() <= _t(until)
+        if n.weekday() >= 5 or n.date().isoformat() in self.cfg["market"].get("holidays", []):
+            return False
+        return _t(self.cfg["market"]["open"]) <= n.time() <= _t(until)
 
     # ------------------------------------------------------------ fills
 
     def _slip(self) -> float:
         return self.cfg["fills"]["slippage_pct_equity"] / 100
 
-    def _fill(self, symbol, side) -> float:
-        q = self._quote(symbol)
+    def _fill(self, symbol, side, stale_ok=False) -> float:
+        q = self._quote(symbol, stale_ok)
         px = q["ask"] if side == "BUY" else q["bid"]
         if px <= 0:
             raise Reject(f"illiquid: no {'offer' if side == 'BUY' else 'bid'} for {symbol}")
@@ -102,11 +163,11 @@ class Desk:
     def _open_rows(self):
         return self.db.execute("SELECT * FROM positions WHERE status='open' ORDER BY id").fetchall()
 
-    def _exit_legs(self, p) -> list[dict]:
+    def _exit_legs(self, p, stale_ok=False) -> list[dict]:
         """Legs with the price each would exit at now. Raises Reject if any quote is unusable."""
         legs = json.loads(p["legs"])
         for leg in legs:
-            leg["exit"] = self._fill(leg["symbol"], "SELL" if leg["sign"] > 0 else "BUY")
+            leg["exit"] = self._fill(leg["symbol"], "SELL" if leg["sign"] > 0 else "BUY", stale_ok)
         return legs
 
     @staticmethod
@@ -200,7 +261,7 @@ class Desk:
             raise ValueError(f"the opening range is not complete before {rules['build_after']}")
         if have and (have["builds"] > 1 or clock < rules["refresh_after"] or have["built_at"][11:16] >= rules["refresh_after"]):
             raise ValueError(f"the watchlist is frozen (built {have['built_at'][11:16]}; one refresh after {rules['refresh_after']})")
-        nifty, rows, missing = self._bars(256265), [], []
+        nifty, rows, missing = self._bars(self._index_token()), [], []
         for name in self.cfg["universe"]["equities"]:
             r = self.db.execute("SELECT data FROM quotes WHERE symbol=?", (f"NSE:{name}",)).fetchone()
             q = json.loads(r["data"]) if r else None
@@ -256,8 +317,15 @@ class Desk:
         broken = q["ask"] > item["or_high"] if d.side == "BUY" else q["bid"] < item["or_low"]
         if not broken:
             raise Reject(f"opening range not broken: {item['or_low']}-{item['or_high']}")
+        level = item["or_high"] if d.side == "BUY" else item["or_low"]
+        run = q["ask"] - level if d.side == "BUY" else level - q["bid"]
+        if run > rules["max_chase_r"] * abs(level - item["stop"]):
+            raise Reject(f"chasing: {run:.2f} beyond the {level} break is over {rules['max_chase_r']}R of the list's stop")
+        if abs(d.stop - item["stop"]) > 0.005 or abs(d.target - item["target"]) > 0.005:
+            raise Reject(f"orb15 uses the list's levels: stop {item['stop']}, target {item['target']}")
 
-    def _open(self, d) -> dict:
+    def _prepare(self, d) -> dict:
+        """Every entry check and the sizing plan, without booking anything."""
         self._selection_rules(d)
         plan = self._plan_equity(d)
         cited = {int(m.group(1)) for m in (re.match(r"\s*L(\d+)\b", x) for x in d.lessons_applied) if m}
@@ -265,6 +333,10 @@ class Desk:
         if missing:
             raise Reject("read the lessons first and cite each in lessons_applied: "
                          + " | ".join(f"L{x['id']} {x['lesson']}" for x in missing))
+        return plan
+
+    def _open(self, d) -> dict:
+        plan = self._prepare(d)
         legs, qty = plan["legs"], plan["qty"]
         entry_costs = self._costs(legs, qty, "entry")
         with self.db:
@@ -302,12 +374,25 @@ class Desk:
         reward = sign * (d.target - entry)
         cap = self.cfg["account"]["capital"]
         max_qty = max(1, math.floor(cap * rules["max_notional_pct"] / 100 / entry))
-        cost_unit = (leg_cost("EQ", d.side, max_qty, entry) + leg_cost("EQ", exit_side, max_qty, d.stop)) / max_qty
-        if cost_unit > rules["max_cost_r"] * loss:
-            raise Reject(f"charges {cost_unit:.2f} a share are too large against a stop of {loss:.2f}")
-        if reward - cost_unit < self.cfg["risk"]["min_reward_risk"] * (loss + cost_unit):
-            raise Reject(f"reward:risk after charges is below {self.cfg['risk']['min_reward_risk']}")
+        unit = lambda n: (leg_cost("EQ", d.side, n, entry) + leg_cost("EQ", exit_side, n, d.stop)) / n  # noqa: E731
+
+        def check(cost_unit):
+            if cost_unit > rules["max_cost_r"] * loss:
+                raise Reject(f"charges {cost_unit:.2f} a share are too large against a stop of {loss:.2f}")
+            if reward - cost_unit < self.cfg["risk"]["min_reward_risk"] * (loss + cost_unit):
+                raise Reject(f"reward:risk after charges is below {self.cfg['risk']['min_reward_risk']}")
+
+        cost_unit = unit(max_qty)  # the cheapest per share: the brokerage cap spreads over the most shares
+        check(cost_unit)
         qty = min(self._size(loss + cost_unit, entry), max_qty)
+        for _ in range(5):  # a smaller position pays more per share: size again until the charges stop growing
+            final = unit(qty)
+            if final <= cost_unit + 1e-9:
+                break
+            cost_unit = final
+            qty = min(self._size(loss + cost_unit, entry), qty)
+        cost_unit = unit(qty)
+        check(cost_unit)
         return {"legs": [{"symbol": d.symbol, "sign": sign, "entry": entry}], "qty": qty,
                 "stop": d.stop, "target": d.target, "risk": qty * (loss + cost_unit), "capital_used": qty * entry,
                 "underlying": name}
@@ -337,9 +422,11 @@ class Desk:
         net = round(self._gross(legs, qty) - costs, 2)
         exit_value = self._value(legs, "exit")
         with self.db:
-            self.db.execute("UPDATE positions SET status='closed', closed_at=?, exit=?, costs=?, net=?, exit_reason=?, legs=? "
-                            "WHERE id=? AND status='open'",
-                            (self.now().isoformat(), exit_value, costs, net, reason, json.dumps(legs), p["id"]))
+            cur = self.db.execute("UPDATE positions SET status='closed', closed_at=?, exit=?, costs=?, net=?, exit_reason=?, legs=? "
+                                  "WHERE id=? AND status='open'",
+                                  (self.now().isoformat(), exit_value, costs, net, reason, json.dumps(legs), p["id"]))
+        if cur.rowcount != 1:
+            raise Reject("already closed")
         return {"position_id": p["id"], "reason": reason, "exit": exit_value, "costs": costs, "net": net}
 
     def _trigger(self, p, legs) -> str | None:
@@ -356,11 +443,66 @@ class Desk:
             return "square_off_missed"  # machine was off at square-off time
         return None
 
+    def _token(self, symbol):
+        r = self.db.execute("SELECT data FROM quotes WHERE symbol=?", (symbol,)).fetchone()
+        return json.loads(r["data"]).get("token") if r else None
+
+    def _bar_exit(self, p) -> tuple[str, float] | None:
+        """A stop or target touched by a stored candle since entry, even if price has come back since.
+
+        Candles that started before the entry are ignored. A candle touching both counts as the stop, and one that
+        opens beyond the stop fills at its open: the same worst-case reading the replay uses.
+        """
+        leg = json.loads(p["legs"])[0]
+        token = self._token(leg["symbol"])
+        if not token:
+            return None
+        sign, slip, opened = leg["sign"], self._slip(), datetime.fromisoformat(p["opened_at"])
+        for b in self.db.execute(f"SELECT ts, open, high, low FROM candles WHERE token=? AND interval IN {BAR_INTERVALS} "
+                                 "ORDER BY ts", (token,)):
+            start = datetime.fromisoformat(b["ts"])
+            if start.tzinfo is None:
+                start = start.replace(tzinfo=IST)
+            if start < opened:
+                continue
+            touched_stop = b["low"] <= p["stop"] if sign > 0 else b["high"] >= p["stop"]
+            if touched_stop:
+                worse = min if sign > 0 else max
+                return "stop", round(worse(p["stop"], b["open"]) * (1 - sign * slip), 2)
+            if (b["high"] >= p["target"]) if sign > 0 else (b["low"] <= p["target"]):
+                return "target", p["target"]
+        return None
+
+    def _overdue(self, p) -> bool:
+        n = self.now()
+        return p["opened_at"][:10] < n.date().isoformat() or n.time() >= _t(self.cfg["market"]["close"])
+
     def mark(self) -> list[dict]:
-        """Apply stops, targets and time exits. Without a fresh quote nothing is filled."""
+        with self.lock():
+            return self._mark()
+
+    def _book_once(self, out, p, legs, reason) -> None:
+        try:
+            out.append(self._book(p, legs, reason))
+        except Reject:
+            pass  # another process closed it first
+
+    def _mark(self) -> list[dict]:
+        """Apply stops, targets and time exits. Without a fresh quote nothing is filled, except that a position
+        still open after the close is booked at the last known quote: no session means no overnight MIS holding."""
         out = []
         for p in self._open_rows():
+            if hit := self._bar_exit(p):
+                legs = json.loads(p["legs"])
+                legs[0]["exit"] = hit[1]
+                self._book_once(out, p, legs, hit[0])
+                continue
             if not self._market_open(self.cfg["market"]["close"]):
+                if self._overdue(p):
+                    try:
+                        self._book_once(out, p, self._exit_legs(p, stale_ok=True), "square_off_missed")
+                    except Reject:
+                        pass
                 continue
             try:
                 legs = self._exit_legs(p)
@@ -368,7 +510,7 @@ class Desk:
                 continue
             reason = self._trigger(p, legs)
             if reason:
-                out.append(self._book(p, legs, reason))
+                self._book_once(out, p, legs, reason)
         return out
 
     def _close(self, d: Close) -> dict:
@@ -382,6 +524,10 @@ class Desk:
     # ------------------------------------------------------------ commands
 
     def submit(self, payload: dict) -> list[dict]:
+        with self.lock():
+            return self._submit(payload)
+
+    def _submit(self, payload: dict) -> list[dict]:
         batch = Batch.model_validate(payload)
         symbols = [d.symbol for d in batch.decisions if isinstance(d, OpenEquity)]
         seen = {r["symbol"]: json.loads(r["data"]) for r in self.db.execute("SELECT * FROM quotes")
@@ -393,14 +539,78 @@ class Desk:
         except sqlite3.IntegrityError as e:
             raise ValueError(f"cycle_id {batch.cycle_id!r} was already submitted") from e
         results = []
+        ask = self.cfg.get("approval", {}).get("required", False)
         for d in batch.decisions:
             try:
-                results.append(self._close(d) if isinstance(d, Close) else self._open(d))
+                if isinstance(d, Close):
+                    results.append(self._close(d))
+                elif ask:
+                    results.append(self._ticket(d, batch.cycle_id))
+                else:
+                    results.append(self._open(d))
             except Reject as e:
                 results.append({"status": "rejected", "reasons": [str(e)]})
         with self.db:
             self.db.execute("UPDATE decisions SET results=? WHERE cycle_id=?", (json.dumps(results), batch.cycle_id))
         return results
+
+    # ------------------------------------------------------------ approval
+
+    def _ticket(self, d, cycle_id: str) -> dict:
+        plan = self._prepare(d)  # a dry run: a trade that would be rejected never reaches the user
+        with self.db:
+            cur = self.db.execute("INSERT INTO tickets(created, cycle_id, decision, status) VALUES(?,?,?,'pending')",
+                                  (self.now().isoformat(), cycle_id, d.model_dump_json()))
+        return {"status": "pending", "ticket": cur.lastrowid, "reasons": [],
+                "preview": {"qty": plan["qty"], "entry": plan["legs"][0]["entry"], "stop": plan["stop"],
+                            "target": plan["target"], "risk": round(plan["risk"], 2)}}
+
+    def _expire_old(self) -> None:
+        cutoff = (self.now() - timedelta(minutes=self.cfg["approval"]["timeout_minutes"])).isoformat()
+        with self.db:
+            self.db.execute("UPDATE tickets SET status='expired', decided=? WHERE status='pending' AND created<?",
+                            (self.now().isoformat(), cutoff))
+
+    def tickets(self, limit: int = 50) -> list[dict]:
+        self._expire_old()
+        rows = [dict(r) for r in self.db.execute("SELECT * FROM tickets ORDER BY id DESC LIMIT ?", (limit,))]
+        for r in rows:
+            r["decision"] = json.loads(r["decision"])
+        return rows
+
+    def _pending(self, ticket: int):
+        r = self.db.execute("SELECT * FROM tickets WHERE id=?", (ticket,)).fetchone()
+        if not r:
+            raise ValueError(f"no ticket {ticket}")
+        if r["status"] != "pending":
+            raise ValueError(f"ticket {ticket} is already {r['status']}")
+        return r
+
+    def _decide(self, ticket: int, status: str, result) -> None:
+        with self.db:
+            self.db.execute("UPDATE tickets SET status=?, decided=?, result=? WHERE id=?",
+                            (status, self.now().isoformat(), result if isinstance(result, str) else json.dumps(result), ticket))
+
+    def approve(self, ticket: int) -> dict:
+        """The user approved: run every rule again against the price now, then fill or reject."""
+        with self.lock():
+            r = self._pending(ticket)
+            if datetime.fromisoformat(r["created"]) + timedelta(minutes=self.cfg["approval"]["timeout_minutes"]) < self.now():
+                self._decide(ticket, "expired", "approval window passed")
+                return {"status": "expired", "ticket": ticket, "reasons": ["approval window passed"]}
+            try:
+                out = self._open(OpenEquity.model_validate_json(r["decision"]))
+            except Reject as e:
+                self._decide(ticket, "rejected", str(e))
+                return {"status": "rejected", "ticket": ticket, "reasons": [str(e)]}
+            self._decide(ticket, "filled", out)
+            return {**out, "ticket": ticket}
+
+    def decline(self, ticket: int, reason: str) -> dict:
+        with self.lock():
+            self._pending(ticket)
+            self._decide(ticket, "declined", reason)
+        return {"status": "declined", "ticket": ticket, "reasons": [reason]}
 
     def review(self, position_id: int, outcome: str, lesson: str) -> None:
         p = self.db.execute("SELECT * FROM positions WHERE id=? AND status='closed'", (position_id,)).fetchone()
@@ -408,10 +618,15 @@ class Desk:
             raise ValueError(f"no closed position {position_id}")
         if not outcome.strip() or not lesson.strip():
             raise ValueError("outcome and lesson are required")
+        before = self.db.execute("SELECT lesson FROM reviews WHERE position_id=?", (position_id,)).fetchone()
         with self.db:
             self.db.execute("INSERT OR REPLACE INTO reviews VALUES(?,?,?,?,?,?)",
                             (position_id, self.now().isoformat(), p["setup"], p["net"], outcome, lesson))
-        self.add_lesson(position_id, lesson)
+            replaced = before and self.db.execute(
+                "UPDATE lessons SET lesson=?, ts=? WHERE position_id=? AND stage='closed' AND lesson=?",
+                (lesson.strip(), self.now().isoformat(), position_id, before["lesson"].strip())).rowcount
+        if not replaced:  # a second review of the same trade edits its lesson instead of adding another to cite
+            self.add_lesson(position_id, lesson)
 
     def add_lesson(self, position_id: int, lesson: str) -> int:
         """A lesson from any trade, open or closed."""
@@ -431,9 +646,10 @@ class Desk:
             "LEFT JOIN reviews r ON r.position_id=l.position_id AND l.stage='closed' ORDER BY l.id DESC LIMIT ?", (limit,))]
 
     def required_lessons(self, setup: str) -> list[dict]:
-        """What a new entry must cite: every lesson on this setup, plus the three most recent of any kind."""
-        rows = self.db.execute("SELECT id, setup, lesson FROM lessons WHERE setup=? OR id IN "
-                               "(SELECT id FROM lessons ORDER BY id DESC LIMIT 3) ORDER BY id", (setup,))
+        """What a new entry must cite: the newest few lessons on this setup, plus the three most recent of any kind."""
+        rows = self.db.execute("SELECT id, setup, lesson FROM lessons WHERE id IN "
+                               "(SELECT id FROM lessons WHERE setup=? ORDER BY id DESC LIMIT ?) OR id IN "
+                               "(SELECT id FROM lessons ORDER BY id DESC LIMIT 3) ORDER BY id", (setup, SETUP_LESSONS))
         return [dict(r) for r in rows]
 
     def halt(self, reason: str) -> None:
@@ -448,6 +664,7 @@ class Desk:
             row = {k: p[k] for k in ("id", "underlying", "setup", "horizon", "qty", "entry", "stop",
                                      "target", "risk", "rationale", "invalidation", "opened_at")}
             row["symbols"] = [x["symbol"] for x in json.loads(p["legs"])]
+            row["token"] = self._token(row["symbols"][0])  # for fetching candles to check stops between cycles
             try:
                 legs = self._exit_legs(p)
                 row["now"] = self._value(legs, "exit")
@@ -466,7 +683,9 @@ class Desk:
 
     def report(self) -> dict:
         closed = self.db.execute("SELECT * FROM positions WHERE status='closed' ORDER BY closed_at, id").fetchall()
-        rows = [p for p in closed if not p["setup"].startswith("system-test")]  # plumbing tests say nothing about edge
+        tests = [p for p in closed if p["setup"].startswith("system-test")]  # plumbing tests say nothing about edge
+        missed = [p for p in closed if p["exit_reason"] == "square_off_missed" and p not in tests]  # no session was running
+        rows = [p for p in closed if p not in tests and p not in missed]
 
         def stats(rs):
             r = [p["net"] / p["risk"] for p in rs]
@@ -482,7 +701,7 @@ class Desk:
             drawdown = max(drawdown, peak - equity)
         out = stats(rows)
         out["max_drawdown"] = round(drawdown, 2)
-        out["system_tests"] = len(closed) - len(rows)
+        out["system_tests"], out["missed_square_offs"] = len(tests), len(missed)
         out["by_setup"] = {s: stats([p for p in rows if p["setup"] == s]) for s in sorted({p["setup"] for p in rows})}
         if out["trades"] < MIN_SAMPLE:
             out["verdict"] = f"too few trades to judge ({out['trades']} of {MIN_SAMPLE})"

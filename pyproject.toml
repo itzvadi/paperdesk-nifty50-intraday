@@ -7,7 +7,7 @@ name = "paperdesk"
 version = "0.1.0"
 description = "Claude-assisted equity intraday paper trading desk for NSE. Paper only: there is no real-order code."
 requires-python = ">=3.12"
-dependencies = ["pydantic>=2.7"]
+dependencies = ["pydantic>=2.7", "websockets>=13"]
 
 [project.optional-dependencies]
 dev = ["pytest>=8", "ruff>=0.6"]

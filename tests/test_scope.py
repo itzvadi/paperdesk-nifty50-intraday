@@ -47,3 +47,23 @@ def test_no_fno_code_is_left_in_the_package():
     files = [*(ROOT / "paperdesk").glob("*.py"), ROOT / ".claude/hooks/capture_market.py", ROOT / "paperdesk/dashboard.html"]
     found = {f.name: sorted({m.group(0) for m in words.finditer(f.read_text())}) for f in files}
     assert {k: v for k, v in found.items() if v} == {}
+
+
+ORDER_WORDS = re.compile(r"(?i)/orders?\b|place_?order|smart_orders|/gtt|ws-order-updates|modify_?order|cancel_?order")
+
+
+def test_no_order_endpoints_in_code():
+    files = [*(ROOT / "paperdesk").glob("*.py"), *(ROOT / ".claude/hooks").glob("*.py")]
+    found = {f.name: sorted({m.group(0) for m in ORDER_WORDS.finditer(f.read_text())}) for f in files}
+    assert {k: v for k, v in found.items() if v} == {}
+
+
+def test_token_endpoint_only_in_auth_module():
+    hits = [f.name for f in (ROOT / "paperdesk").glob("*.py") if "generate/token" in f.read_text()]
+    assert hits == ["indmoney_auth.py"]
+
+
+def test_kite_order_tools_stay_denied():
+    import json
+    deny = json.loads((ROOT / ".claude/settings.json").read_text())["permissions"]["deny"]
+    assert {"mcp__claude_ai_Kite_Zerodha__orders", "mcp__claude_ai_Kite_Zerodha__gtt"} <= set(deny)

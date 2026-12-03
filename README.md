@@ -103,6 +103,11 @@ Every command is `.venv/bin/paperdesk <command>` and prints JSON unless noted.
 | `watch [--seconds N]` | Price watcher: prints an alert line when a stop or target is touched, a NIFTY level crosses, square-off arrives or the feed dies. |
 | `summary [--every N]` | Plain-text status for your own terminal. Costs no model usage. |
 | `web [--port 8600]` | Read-only dashboard on 127.0.0.1. |
+| `token` | Make sure a valid INDmoney token is cached (TOTP from the Keychain, one generation at a time). Never prints the token. |
+| `history-sync [--days 25]` | Store INDmoney 15-minute history for the 50 names and NIFTY 50. |
+| `collect [--until 15:35]` | The live-price collector: one INDmoney WebSocket, quotes and 1-minute candles into the desk, tick-driven exits. Runs without Claude. |
+| `xcheck` | Compare Kite and INDmoney prices; a gap over 0.5% halts entries. |
+| `tickets` / `approve N` / `decline N "why"` | Entry tickets: every entry waits for your approval, and the engine re-checks every rule at the price when you approve. |
 | `halt [reason]` / `resume` | Block or allow new entries. |
 | `ingest` | Read a Kite reply from stdin into the desk (the hook does this automatically). |
 

@@ -305,7 +305,9 @@ function draw() {
   if (!manual) mode = auto;
   $("modes").replaceChildren(...MODES.map(([id, label]) => el("button", {"aria-pressed": String(mode === id), text: label, onclick: () => { mode = id; manual = id !== auto; draw(); }})));
   const age = (data.market["NSE:NIFTY 50"] || {}).age_seconds, open = auto === "live", stale = open && (age == null || age > 600);
-  $("status").replaceChildren(el("i", {class: "dot " + (stale ? "bad" : "ok")}), document.createTextNode(`${stale ? "Quotes are stale" : open ? "Quotes are fresh" : "Market closed"}, ${data.time.slice(11, 16)}${data.halted ? ", HALTED" : ""}`));
+  const fa = data.feed && data.feed.age_seconds, feedStale = open && data.feed && (fa == null || fa > 30);
+  $("status").replaceChildren(el("i", {class: "dot " + (stale || feedStale ? "bad" : "ok")}), document.createTextNode(`${feedStale ? "FEED STALE" : stale ? "Quotes are stale" : open ? "Quotes are fresh" : "Market closed"}, ${data.time.slice(11, 16)}${data.halted ? ", HALTED" : ""}`));
+  document.body.style.borderTop = feedStale ? "4px solid #c0392b" : "";
   $("view").replaceChildren(...RENDER[mode](data));
 }
 async function load() {
@@ -321,7 +323,7 @@ $("theme").onclick = () => {
   root.dataset.theme = dark ? "light" : "dark"; store.set("theme", root.dataset.theme);
 };
 if (store.get("theme")) document.documentElement.dataset.theme = store.get("theme");
-load(); setInterval(load, 30000); document.addEventListener("visibilitychange", load);
+load(); setInterval(load, 5000); document.addEventListener("visibilitychange", load);
 </script>
 </body>
 </html>

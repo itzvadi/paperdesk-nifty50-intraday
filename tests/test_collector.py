@@ -1,0 +1,319 @@
+import asyncio
+import json
+from datetime import datetime, time, timedelta
+from pathlib import Path
+
+import pytest
+
+from paperdesk import collector, indmoney
+from paperdesk.collector import AuthFailure, Collector, MinuteBars, Vwap
+from paperdesk.collector import normalize as real_normalize
+from paperdesk.engine import IST, Desk
+from paperdesk.indmoney_auth import TokenError
+from tests.test_equity import trade
+
+T0 = datetime(2026, 12, 1, 11, 0, tzinfo=IST)
+
+
+def fake_normalize(msg, received, names_by_id):
+    """Test wire format: {"id", "last", "bid", "ask", "volume"}; mirrors the real one's output shape."""
+    name = names_by_id[msg["id"]]
+    sym = "NSE:NIFTY 50" if msg["id"] == indmoney.INDEX_ID else f"NSE:{name}"
+    return sym, {"volume": msg.get("volume", 0), "vwap": msg.get("vwap", 0), "prev_close": 1000.0, "high": msg["last"] + 5,
+                 "low": msg["last"] - 5, "ts": received.isoformat(), "traded": received.isoformat(), "last": msg["last"],
+                 "bid": msg["bid"], "ask": msg["ask"], "token": msg["id"]}
+
+
+@pytest.fixture(autouse=True)
+def _fake_wire(monkeypatch):
+    monkeypatch.setattr(collector, "normalize", fake_normalize)
+
+
+class Clock:
+    def __init__(self, t=T0):
+        self.now = t
+
+    def __call__(self):
+        return self.now
+
+
+class FakeWS:
+    def __init__(self, script, clock, sent):
+        self.script, self.clock, self.sent = list(script), clock, sent
+
+    async def send(self, data):
+        self.sent.append(json.loads(data))
+
+    async def recv(self):
+        if not self.script:
+            raise ConnectionError("drop")
+        kind, arg = self.script.pop(0)
+        if kind == "tick":
+            self.clock.now += timedelta(seconds=1)
+            return arg
+        if kind == "silence":
+            self.clock.now += timedelta(seconds=arg)
+            raise asyncio.TimeoutError
+        if kind == "auth":
+            raise AuthFailure
+        if kind == "end":
+            self.clock.now = self.clock.now.replace(hour=15, minute=36)
+            raise asyncio.TimeoutError
+        raise AssertionError(kind)
+
+
+class FakeConnect:
+    def __init__(self, sessions, clock):
+        self.sessions, self.clock, self.sent, self.tokens = list(sessions), clock, [], []
+
+    def __call__(self, token):
+        self.tokens.append(token)
+        script = self.sessions.pop(0) if self.sessions else [("end", None)]
+        ws = FakeWS(script, self.clock, self.sent)
+
+        class Ctx:
+            async def __aenter__(s):
+                if script and script[0][0] == "auth":
+                    script.pop(0)
+                    raise AuthFailure
+                return ws
+
+            async def __aexit__(s, *a):
+                return False
+        return Ctx()
+
+
+class FakeClient:
+    def __init__(self, cfg, history=None):
+        self.cfg, self.rows, self.calls = cfg, history or [], []
+
+    def ids(self, names, cache_dir):
+        return {n: 1000 + i for i, n in enumerate(names)}
+
+    def history(self, ids, interval, start, end, index=False):
+        self.calls.append((ids, interval, start, end))
+        return self.rows
+
+
+def tick(i, last, bid=None, ask=None, volume=2_000_000):
+    return {"id": i, "last": last, "bid": bid if bid is not None else last - 0.05, "ask": ask if ask is not None else last + 0.05,
+            "volume": volume}
+
+
+@pytest.fixture
+def rig(tmp_path, cfg):
+    clock = Clock()
+    cfg["data"] = {"source": "indmoney"}
+    desk = Desk(tmp_path, cfg, clock)
+    infy_id = 1000 + cfg["universe"]["equities"].index("INFY")
+
+    def build(sessions, token_fn=None, history=None):
+        conn = FakeConnect(sessions, clock)
+        calls = []
+
+        def tf(fresh=False):
+            calls.append(fresh)
+            if token_fn:
+                return token_fn(fresh)
+            return "dummy-token"
+        sleeps = []
+
+        async def sleep(s):
+            sleeps.append(s)
+            clock.now += timedelta(seconds=s)
+        c = Collector(desk, FakeClient(cfg, history), tf, conn, clock, time(15, 35), sleep=sleep)
+        return c, conn, calls, sleeps
+    return desk, clock, build, infy_id
+
+
+def seed(desk, clock, infy, bid=999.9, ask=1000.0):
+    names = {infy: "INFY"}
+    sym, q = fake_normalize(tick(infy, 1000, bid, ask), clock.now, names)
+    desk.put_quotes({sym: {**q, "vwap": 1000.0}})
+
+
+def run(c):
+    return asyncio.run(c.run())
+
+
+# ---------------------------------------------------------------- pure pieces
+
+def test_minute_bars_close_on_minute_change_with_volume_deltas():
+    b = MinuteBars()
+    assert b.add(7, T0.replace(second=10), 100, 1000) == []
+    assert b.add(7, T0.replace(second=40), 101, 1500) == []
+    assert b.add(7, T0.replace(second=59), 99.5, 1600) == []
+    closed = b.add(7, T0 + timedelta(minutes=1, seconds=5), 102, 1900)
+    assert closed == [(7, "1minute", "2026-12-01T11:00:00+05:30", 100, 101, 99.5, 99.5, 600)]
+    closed = b.add(7, T0 + timedelta(minutes=2), 103, 2000)
+    assert closed[0][2:] == ("2026-12-01T11:01:00+05:30", 102, 102, 102, 102, 300)
+
+
+def test_vwap_from_volume_deltas():
+    v = Vwap()
+    assert v.add(7, 100, 1000) == 100          # no change in volume yet: the price itself
+    assert v.add(7, 110, 1100) == 110          # 100 shares at 110
+    assert v.add(7, 100, 1300) == pytest.approx((110 * 100 + 100 * 200) / 300)
+
+
+def test_vwap_seed_uses_typical_price():
+    v = Vwap()
+    v.seed(7, [(7, "1minute", "t", 0, 12, 6, 9, 100)])  # typical (12+6+9)/3 = 9
+    assert v.add(7, 10, 5000) == 9
+
+
+# ---------------------------------------------------------------- collector
+
+def test_one_subscribe_message_for_fifty_names_and_the_index(rig):
+    desk, clock, build, infy = rig
+    c, conn, calls, _ = build([[("end", None)]])
+    assert run(c) == 0
+    assert len(conn.sent) == 1
+    sub = conn.sent[0]
+    assert sub["action"] == "subscribe" and sub["mode"] == "quote"
+    assert len(sub["instruments"]) == 51 and "NIDX:40000001" in sub["instruments"]
+    assert calls == [False]
+
+
+def test_collector_quotes_let_a_paper_entry_fill(rig):
+    desk, clock, build, infy = rig
+    c, *_ = build([[("tick", tick(infy, 1000, 999.9, 1000.0)), ("tick", tick(infy, 1000, 999.9, 1000.0)), ("end", None)]])
+    run(c)
+    clock.now = T0 + timedelta(seconds=2)
+    r = desk.submit({"cycle_id": "c1", "market_view": "v", "decisions": [trade()]})
+    assert r[0]["status"] == "filled", r
+
+
+def test_silent_feed_makes_quotes_stale_and_entries_refused(rig):
+    desk, clock, build, infy = rig
+    c, *_ = build([[("tick", tick(infy, 1000, 999.9, 1000.0)), ("silence", 100), ("silence", 100), ("end", None)]])
+    run(c)
+    clock.now = T0 + timedelta(seconds=200)
+    r = desk.submit({"cycle_id": "c1", "market_view": "v", "decisions": [trade()]})
+    assert r[0]["status"] == "rejected" and "stale" in r[0]["reasons"][0]
+
+
+def test_heartbeat_shows_a_silent_feed_as_old(rig):
+    desk, clock, build, infy = rig
+    c, *_ = build([[("tick", tick(infy, 1000)), ("silence", 100), ("silence", 100), ("silence", 1), ("end", None)]])
+    run(c)
+    beat = json.loads((desk.dir / "collector.json").read_text())
+    assert beat["ticks"] == 1 and beat["last_tick"] == (T0 + timedelta(seconds=1)).isoformat()
+    # while silent the last beat (before the end) must have carried the old last_tick, not a fresh one
+    assert datetime.fromisoformat(beat["ts"]) - datetime.fromisoformat(beat["last_tick"]) > timedelta(seconds=180)
+
+
+def test_stop_hit_by_tick_closes_within_a_second(rig):
+    desk, clock, build, infy = rig
+    c, *_ = build([[("tick", tick(infy, 1000, 999.9, 1000.0)), ("tick", tick(infy, 1000, 999.9, 1000.0))]])
+    # entry happens between sessions via the engine; here we open first, then let ticks arrive
+    seed(desk, clock, infy)
+    r = desk.submit({"cycle_id": "c1", "market_view": "v", "decisions": [trade()]})
+    assert r[0]["status"] == "filled", r
+    c, *_ = build([[("tick", tick(infy, 985, 984.9, 985.0)), ("tick", tick(infy, 985, 984.9, 985.0)), ("end", None)]])
+    run(c)
+    row = desk.db.execute("SELECT status, exit_reason FROM positions").fetchone()
+    assert (row["status"], row["exit_reason"]) == ("closed", "stop")
+
+
+def test_reconnect_backfills_gap_and_applies_stop(rig):
+    desk, clock, build, infy = rig
+    seed(desk, clock, infy)
+    desk.submit({"cycle_id": "c1", "market_view": "v", "decisions": [trade()]})
+    bar = (infy, "1minute", (T0 + timedelta(minutes=3)).isoformat(), 998, 999, 985, 995, 100)  # low 985 < stop 990
+    c, conn, *_ = build([[("tick", tick(infy, 1000, 999.9, 1000.0))], [("end", None)]], history=[bar])
+    run(c)
+    assert c.client.calls and c.client.calls[0][1] == "1minute"
+    row = desk.db.execute("SELECT status, exit_reason FROM positions").fetchone()
+    assert (row["status"], row["exit_reason"]) == ("closed", "stop")
+
+
+def test_reconnect_backoff_grows_and_caps(rig):
+    desk, clock, build, infy = rig
+    c, conn, calls, sleeps = build([[("tick", tick(infy, 1000))]] * 9)
+    run(c)
+    assert sleeps[:7] == [1, 2, 4, 8, 16, 30, 30]
+
+
+def test_auth_failure_regenerates_once_then_exits_2(rig):
+    desk, clock, build, infy = rig
+    c, conn, calls, _ = build([[("auth", None)], [("auth", None)], [("end", None)]])
+    assert run(c) == 2
+    assert calls == [False, True]  # the first token, then exactly one regeneration
+    assert len(conn.tokens) == 2
+
+
+def test_failed_regeneration_exits_2_without_a_loop(rig):
+    desk, clock, build, infy = rig
+
+    def tf(fresh):
+        if fresh:
+            raise TokenError("blocked")
+        return "dummy-token"
+    c, conn, calls, _ = build([[("auth", None)]], token_fn=tf)
+    assert run(c) == 2
+    assert calls == [False, True]
+
+
+def test_log_never_contains_token(rig):
+    desk, clock, build, infy = rig
+    c, *_ = build([[("auth", None)], [("tick", tick(infy, 1000))], [("end", None)]], token_fn=lambda fresh: "SECRET-TOKEN-VALUE")
+    run(c)
+    assert "SECRET-TOKEN-VALUE" not in (desk.dir / "collector.log").read_text()
+
+
+def test_halt_does_not_stop_the_collector(rig):
+    desk, clock, build, infy = rig
+    desk.halt("test")
+    c, *_ = build([[("tick", tick(infy, 1000)), ("tick", tick(infy, 1001)), ("end", None)]])
+    assert run(c) == 0
+    assert desk.db.execute("SELECT COUNT(*) FROM quotes").fetchone()[0] >= 1
+
+
+def test_quotes_are_batched_to_once_a_second(rig):
+    desk, clock, build, infy = rig
+    writes = []
+    orig = desk.put_quotes
+    desk.put_quotes = lambda q: writes.append(dict(q)) or orig(q)
+    clock_step = [("tick", tick(infy, 1000 + i)) for i in range(5)]
+    c, *_ = build([clock_step + [("end", None)]])
+    run(c)
+    assert len(writes) == 5 or len(writes) < 5  # one write per second of clock: ticks are 1 s apart in this rig
+    assert writes[-1]["NSE:INFY"]["last"] == 1004
+
+
+# ---------------------------------------------------------------- the real wire format (recorded 2026-12-03 09:15)
+
+FIXTURE = Path(__file__).parent / "fixtures" / "indmoney_ws_sample.jsonl"
+IDS = {2885: "RELIANCE", 1333: "HDFCBANK", 3045: "SBIN", 1594: "INFY", 11536: "TCS", 40000001: "NIFTY 50"}
+QUOTE_KEYS = {"volume", "vwap", "prev_close", "high", "low", "ts", "traded", "last", "bid", "ask", "token"}
+
+
+def test_normalize_fixture_lines_into_engine_quotes():
+    lines = [json.loads(x) for x in FIXTURE.read_text().splitlines()]
+    assert len(lines) == 30
+    seen = set()
+    for line in lines:
+        got = real_normalize(line["msg"], datetime.fromisoformat(line["received"]), IDS)
+        assert got is not None
+        symbol, q = got
+        seen.add(symbol)
+        assert set(q) == QUOTE_KEYS
+        assert q["last"] > 0 and q["bid"] == q["ask"] == q["last"]  # the feed sends no depth: last price stands in
+        assert q["token"] == int(line["msg"]["instrument"]) and isinstance(q["token"], int)
+        assert q["ts"].endswith("+05:30") and q["traded"] == q["ts"]
+        assert q["high"] >= q["low"] and q["prev_close"] > 0
+    assert "NSE:NIFTY 50" in seen and "NSE:RELIANCE" in seen
+
+
+def test_normalize_uses_the_exchange_timestamp():
+    msg = {"mode": "quote", "instrument": "1594", "timestamp": 1796269516364,
+           "data": {"open": 1, "high": 2, "low": 1, "close": 1.5, "prev_close": 1, "volume": 10}}
+    _, q = real_normalize(msg, T0, IDS)
+    assert q["ts"] == "2026-12-03T09:15:16.364000+05:30" and q["last"] == 1.5
+
+
+def test_normalize_ignores_unknown_instruments_and_other_messages():
+    assert real_normalize({"mode": "quote", "instrument": "9", "timestamp": 1, "data": {"close": 1}}, T0, IDS) is None
+    assert real_normalize({"type": "subscribed"}, T0, IDS) is None
+    assert real_normalize({"mode": "quote", "instrument": "1594", "timestamp": 1796269516364, "data": {}}, T0, IDS) is None

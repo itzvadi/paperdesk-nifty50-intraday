@@ -10,13 +10,51 @@ from .engine import MIN_SAMPLE
 from .feed import IST, Feed
 
 PAGE = Path(__file__).with_name("dashboard.html")
-NIFTY_TOKEN = 256265
 LOCAL_HOSTS = ("127.0.0.1", "localhost")
 ESTIMATE_MAX_AGE = 180  # seconds; an older Yahoo price is not shown
 
 
 def _age(now: datetime, ts: str) -> int:
     return int((now - datetime.fromisoformat(ts)).total_seconds())
+
+
+def bars(desk, token: int, minutes: int, day: str) -> list[dict]:
+    """The day's 1-minute candles as `minutes`-minute bars aligned to the 09:15 open."""
+    out: dict[int, dict] = {}
+    for r in desk.db.execute("SELECT ts, open, high, low, close, volume FROM candles WHERE token=? AND interval='1minute' "
+                             "AND substr(ts,1,10)=? ORDER BY ts", (token, day)):
+        t = datetime.fromisoformat(r["ts"])
+        bucket = max(0, t.hour * 60 + t.minute - 555) // minutes * minutes
+        b = out.get(bucket)
+        if b is None:
+            start = t.replace(hour=9, minute=15, second=0, microsecond=0) + timedelta(minutes=bucket)
+            out[bucket] = {"ts": start.isoformat(), "open": r["open"], "high": r["high"], "low": r["low"], "close": r["close"],
+                           "volume": r["volume"] or 0}
+        else:
+            b["high"], b["low"], b["close"] = max(b["high"], r["high"]), min(b["low"], r["low"]), r["close"]
+            b["volume"] += r["volume"] or 0
+    return [out[k] for k in sorted(out)]
+
+
+def feed_state(desk) -> dict:
+    """Collector heartbeat: connected, when the last price tick arrived and how old that is."""
+    try:
+        beat = json.loads((desk.dir / "collector.json").read_text())
+    except (OSError, ValueError):
+        return {"connected": False, "last_tick": None, "age_seconds": None}
+    last = beat.get("last_tick")
+    return {"connected": bool(beat.get("connected")), "last_tick": last, "age_seconds": _age(desk.now(), last) if last else None}
+
+
+def live(desk, symbol: str | None) -> dict:
+    """Price and today's 1-minute candles from the collector. Nothing here comes from a third-party feed."""
+    key = f"NSE:{symbol}" if symbol else "NSE:NIFTY 50"
+    r = desk.db.execute("SELECT data FROM quotes WHERE symbol=?", (key,)).fetchone()
+    if not r:
+        return {"error": "no collector quote yet", "price": None, "ts": None, "candles": []}
+    q = json.loads(r["data"])
+    day = desk.now().date().isoformat()
+    return {"price": q["last"], "ts": q["ts"], "candles": bars(desk, q["token"], 1, day)}
 
 
 def describe(underlying: str, horizon: str, legs: list[dict]) -> dict:
@@ -155,14 +193,17 @@ def snapshot(desk) -> dict:
         if spot:
             nifty.append({"ts": r["ts"], "price": spot["last"]})
 
-    bars = desk.db.execute(
-        "SELECT ts, open, high, low, close FROM candles WHERE token=? AND interval='5minute' AND substr(ts,1,10)="
-        "(SELECT MAX(substr(ts,1,10)) FROM candles WHERE token=? AND interval='5minute') ORDER BY ts",
-        (NIFTY_TOKEN, NIFTY_TOKEN)).fetchall()
+    if desk.cfg.get("data", {}).get("source") == "indmoney":
+        chart = bars(desk, desk._index_token(), 5, now.date().isoformat())
+    else:
+        chart = [dict(b) for b in desk.db.execute(
+            "SELECT ts, open, high, low, close FROM candles WHERE token=? AND interval='5minute' AND substr(ts,1,10)="
+            "(SELECT MAX(substr(ts,1,10)) FROM candles WHERE token=? AND interval='5minute') ORDER BY ts",
+            (desk._index_token(),) * 2)]
     levels = json.loads(rows[0]["payload"]).get("levels", []) if rows else []
     spot = quotes.get("NSE:NIFTY 50")
     prev = desk.db.execute("SELECT close FROM candles WHERE token=? AND interval='day' AND substr(ts,1,10)<? "
-                           "ORDER BY ts DESC LIMIT 1", (NIFTY_TOKEN, now.date().isoformat())).fetchone()
+                           "ORDER BY ts DESC LIMIT 1", (desk._index_token(), now.date().isoformat())).fetchone()
     change = round((spot["last"] / prev["close"] - 1) * 100, 2) if spot and prev else None
 
     days: dict[str, dict] = {}
@@ -213,7 +254,7 @@ def snapshot(desk) -> dict:
     book_rows, book_charges, fills = book(desk, quotes, today.isoformat())
     rules = {**{k: r[k] for k in ("min_reward_risk", "risk_per_trade_pct")},
              **{k: desk.cfg["market"][k] for k in ("no_entry_after", "square_off")}}
-    return {"watchlist": desk.watchlist(), "rules": rules, "book": book_rows, "book_charges": book_charges, "fills": fills, "limits": limits, "lessons": desk.lessons(500), "watcher_age_seconds": watcher_age, "candles": [dict(b) for b in bars], "levels": levels, "nifty_change_pct": change,
+    return {"watchlist": desk.watchlist(), "rules": rules, "book": book_rows, "book_charges": book_charges, "fills": fills, "limits": limits, "lessons": desk.lessons(500), "watcher_age_seconds": watcher_age, "candles": chart, "feed": feed_state(desk), "levels": levels, "nifty_change_pct": change,
             "universe": ["NIFTY", *desk.cfg["universe"]["equities"]], "min_sample": MIN_SAMPLE, "days": [days[k] for k in sorted(days, reverse=True)],
             "time": now.isoformat(timespec="seconds"), "capital": desk.cfg["account"]["capital"],
             "halted": halt.read_text() if halt.exists() else None, "day_pnl": round(day, 2), "week_pnl": round(week, 2), "realised": realised, "unrealised": unrealised,
@@ -242,8 +283,11 @@ def make_server(open_desk, port: int = 8600, feed: Feed | None = None) -> Thread
             url = urlsplit(self.path)
             if url.path == "/live":
                 stock = parse_qs(url.query).get("symbol", [None])[0]
-                if stock and stock not in open_desk().cfg["universe"]["equities"]:
+                desk = open_desk()
+                if stock and stock not in desk.cfg["universe"]["equities"]:
                     return self._send(400, b"unknown symbol")
+                if desk.cfg.get("data", {}).get("source") == "indmoney":
+                    return self._send(200, json.dumps(live(desk, stock)).encode(), "application/json")
                 return self._send(200, json.dumps(feed.live(stock)).encode(), "application/json")
             if url.path == "/estimate":
                 return self._send(200, json.dumps(estimates(open_desk(), feed)).encode(), "application/json")

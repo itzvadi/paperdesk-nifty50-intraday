@@ -97,10 +97,10 @@ def test_cli_reads_stored_kite_candles(tmp_path):
 
     from paperdesk.engine import Desk
     from tests.conftest import ROOT
-    desk = Desk(tmp_path, tomllib.loads((ROOT / "config.toml").read_text()))
+    desk = Desk(tmp_path, {**tomllib.loads((ROOT / "config.toml").read_text()), "data": {"source": "kite"}})
     rows = [{"date": b["ts"], **{k: b[k] for k in ("open", "high", "low", "close")}}
             for b in bars([100 + i for i in range(60)]) + bars([200.0], start=datetime(2026, 12, 1, 9, 15, tzinfo=IST))]
     desk.ingest({"data": rows}, {"mode": "historical", "instrument_token": 1, "interval": "15minute"})
     out = subprocess.run([sys.executable, "-m", "paperdesk.cli", "technicals", "1"], cwd=ROOT, text=True, capture_output=True,
-                         env={**os.environ, "PAPERDESK_DATA": str(tmp_path)}, check=True).stdout
+                         env={**os.environ, "PAPERDESK_DATA": str(tmp_path), "PAPERDESK_DATA_SOURCE": "kite"}, check=True).stdout
     assert json.loads(out)["price"] == 200

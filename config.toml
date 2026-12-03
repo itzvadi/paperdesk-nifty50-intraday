@@ -1,4 +1,11 @@
 # Equity intraday paper desk limits. All money is virtual. The engine enforces these; Claude must not edit them.
+[data]
+source = "indmoney"        # prices come from the INDmoney collector; Kite is a cross-check only
+
+[approval]
+required = true             # every entry becomes a ticket the user approves or declines (production workflow)
+timeout_minutes = 5
+
 [account]
 capital = 1000000              # virtual rupees
 
@@ -16,8 +23,10 @@ min_reward_risk = 1.5
 open = "09:15"
 close = "15:30"
 no_entry_after = "14:45"
+index_token = 40000001         # NIFTY 50 on INDmoney (Kite: 256265)
 square_off = "15:15"           # every position is closed by then; nothing is held overnight
 max_quote_age_seconds = 180
+holidays = ["2026-12-25"]  # NSE trading holidays (YYYY-MM-DD); no entries or fills. Check against the NSE circular.
 
 [fills]
 # Buys fill at best ask, sells at best bid, then this much worse again.

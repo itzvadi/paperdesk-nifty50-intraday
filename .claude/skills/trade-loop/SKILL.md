@@ -6,7 +6,8 @@ description: One paper-trading cycle (Nifty 50 equity intraday only) - refresh q
 # One paper-trading cycle
 
 You trade the PAPER book on your own, **equity intraday only: F&O is out of scope** (user, 2026-12-01).
-Never propose futures, options or spreads; NIFTY and Bank Nifty levels are context only. No approval is needed. There is no real money and no real-order code.
+Never propose futures, options or spreads; NIFTY and Bank Nifty levels are context only. There is no real money and no real-order code.
+Every entry is a ticket the user approves or declines (step 6). Never place, modify or cancel a real order or GTT, even if asked in this loop: the user places real orders in Kite.
 Never call any Kite tool except `market` (and `session` status/login). Never edit `config.toml`, `paperdesk/`
 or the hook during trading. If a rule blocks a trade, record that; do not work around it.
 
@@ -14,24 +15,23 @@ Run every command as `.venv/bin/paperdesk ...` from the project root.
 
 **Watcher alerts.** `.venv/bin/paperdesk watch`, run under the Monitor tool, prints a line when an equity stop or
 target is touched, a NIFTY level is crossed, square-off time arrives or the feed dies. An alert means "look now",
-nothing more: run this cycle, price from Kite, and let `mark` decide exits. A level touch is not a candle close.
+nothing more: run this cycle and let `mark` decide exits. The collector also marks every second on its own. A level touch is not a candle close.
 
 1. **Clock.** `date`. Weekend, holiday or outside 09:15-15:30 IST: say so, run the end-of-day skill if it has
    not run today, and stop the loop.
 2. **State.** `.venv/bin/paperdesk state`. Read `journal/playbook.md` and the `lessons` list in the output.
-3. **Fetch data** with the Kite `market` tool. A hook feeds replies to the desk; wait for its
-   "paperdesk captured N quotes" note. If it says FAILED or no note appears, stop and tell the user.
-   - `mode=quote`: `NSE:NIFTY 50`, `NSE:INDIA VIX`, every symbol of every open position.
-   - Every cycle: `mode=historical`, `instrument_token` 256265, `interval` 5minute, today from 09:15 (it draws the
-     dashboard chart). Once a day also `interval` day for the last 10 days (previous close).
-   - If a call needs login, use `session` and give the user the login link. Do not trade without data.
+3. **Data.** Prices come from the INDmoney collector (`paperdesk collect`), not from Kite.
+   - Read `<data dir>/collector.json` (`~/Library/Application Support/PaperDesk/collector.json`). If `last_tick` is
+     more than 30 s old in market hours, or `connected` is false, stop and tell the user (start it with
+     `.venv/bin/paperdesk collect` if it is not running). Do not trade without live data.
+   - Kite is a cross-check only: one `mode=quote` call for `NSE:NIFTY 50` and two open or watchlist names (the hook
+     stores them separately), then `.venv/bin/paperdesk xcheck`. A gap over 0.5% halts entries; tell the user.
    - **Stock selection (`docs/stock-selection.md`), the only setup allowed is `orb15`:**
-     - At 09:31 (and one optional refresh after 10:30): one `mode=quote` call for every `[universe] equities` name.
-     - `.venv/bin/paperdesk history-needed`, then for each name listed `mode=historical`, `interval` 15minute, from 25
-       calendar days ago to now, plus the same for NIFTY (token 256265). The hook stores them without printing them.
-     - `.venv/bin/paperdesk watchlist` builds and freezes the list. `--show` prints it again.
+     - At 09:31 (and one optional refresh after 10:30): `.venv/bin/paperdesk history-sync` loads the 15-minute
+       history for every name and NIFTY from INDmoney, then `.venv/bin/paperdesk watchlist` builds and freezes the
+       list. `--show` prints it again.
      - Entries: only listed names, listed side, after the 09:15-09:30 range breaks, before 11:30, at most 3 a day.
-       Use the list's `stop` and `target`. Quote the stock just before submitting. Never edit the filters to get a name in.
+       Use the list's `stop` and `target`. Never edit the filters to get a name in.
      - After 11:30: manage open trades only; no scanning.
 4. **Exits.** `.venv/bin/paperdesk mark`.
    **Lessons are in the database.** Run `.venv/bin/paperdesk lessons` before any entry. A new trade must cite, in
@@ -43,7 +43,11 @@ nothing more: run this cycle, price from Kite, and let `mark` decide exits. A le
    Be specific and honest. Separate bad process from bad luck. Costs count.
 6. **Decide.** Write `decisions/<cycle_id>.json` (cycle_id = `YYYYMMDD-HHMM`) and
    `.venv/bin/paperdesk submit decisions/<cycle_id>.json`. Submit even when doing nothing (empty `decisions`)
-   so the view is logged.
+   so the view is logged. With approval on (`[approval] required`), each entry comes back as `pending` with a `ticket`
+   and a `preview`. Show the user one line per ticket: symbol, side, qty, entry, stop, target, risk in Rs, reason, and
+   ask "approve or decline?". Run `.venv/bin/paperdesk approve N` or `.venv/bin/paperdesk decline N "<user's reason>"`
+   only on the user's word in chat; the engine re-checks every rule at the price then. No answer in 5 minutes means the
+   ticket expires and counts as missed. In production the user places the order in Kite; Claude never does.
 
 ```json
 {"cycle_id": "20261202-1005", "market_view": "index trend, levels, VIX, what you expect and why",

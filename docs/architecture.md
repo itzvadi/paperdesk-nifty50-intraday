@@ -2,7 +2,10 @@
 
 ```mermaid
 flowchart LR
-  K["Kite connector<br/>market data only"] -->|reply| H["Capture hook"]
+  I["INDmoney WebSocket<br/>live quotes"] --> CO["Collector (paperdesk collect)<br/>quotes · 1m candles · marks every second"]
+  CO --> DB
+  K["Kite connector<br/>cross-check only"] -->|reply| H["Capture hook"]
+  H -->|kite_quotes| DB
   H --> DB[("SQLite desk.db<br/>quotes · 15m candles · positions · decisions · lessons · watchlists")]
   DB --> WL["09:30 watchlist<br/>relative volume · ATR · opening range"]
   subgraph CYCLE["Claude Code session: a cycle every 10 min, 09:15-15:30"]
@@ -20,6 +23,10 @@ flowchart LR
   U(("You")) --> W
   U -->|halt| DB
 ```
+
+Prices come from the INDmoney collector, which runs without a Claude session. Kite quotes go to their own table and
+only feed `paperdesk xcheck`. Every entry is a ticket the user approves or declines; the engine re-checks every rule
+at the price when it is approved. A token manager is the only code that creates INDmoney tokens.
 
 Rules for the selection method: `docs/stock-selection.md`. Risk limits: `config.toml`.
 No component can place a real order: the package has no broker client, and the project denies the Kite order and GTT tools.

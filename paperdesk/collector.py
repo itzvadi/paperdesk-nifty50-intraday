@@ -1,0 +1,285 @@
+"""INDmoney live-price collector: one WebSocket in, quotes and 1-minute candles out, tick-driven paper exits.
+
+It never places or modifies anything at a broker. Only the engine fills, and only against quotes written here.
+The token is passed to `connect` and nowhere else: it is never logged.
+"""
+import asyncio
+import json
+import os
+from collections.abc import Callable
+from datetime import datetime, time, timedelta
+from pathlib import Path
+
+from . import indmoney
+from .engine import IST, NIFTY
+from .indmoney_auth import TokenError
+
+BACKOFF = (1, 2, 4, 8, 16, 30)
+SUBSCRIBE_MODE = "quote"
+
+
+class AuthFailure(Exception):
+    """The server refused or dropped the connection because of the token."""
+
+
+def normalize(msg: dict, received: datetime, names_by_id: dict[int, str]) -> tuple[str, dict] | None:
+    """One WebSocket message into ("NSE:INFY", engine quote). Field mapping: docs/indmoney-feed.md.
+
+    The quote feed carries open/high/low/close (close is the live price), prev_close and the day's cumulative volume.
+    It has no bid, ask or average price: bid and ask are the last price (user decision 2026-12-03) and the collector
+    computes the day's VWAP from volume changes.
+    """
+    data = msg.get("data") if isinstance(msg, dict) else None
+    if not isinstance(data, dict) or msg.get("mode") != "quote" or not data.get("close"):
+        return None
+    try:
+        token = int(str(msg["instrument"]).split(":")[-1])
+    except (KeyError, ValueError):
+        return None
+    name = names_by_id.get(token)
+    if name is None:
+        return None
+    ts = datetime.fromtimestamp(msg["timestamp"] / 1000, IST).isoformat() if msg.get("timestamp") else received.isoformat()
+    last = float(data["close"])
+    return (f"NSE:{name}", {"volume": data.get("volume") or 0, "vwap": 0, "prev_close": data.get("prev_close") or 0,
+                            "high": data.get("high") or last, "low": data.get("low") or last, "ts": ts, "traded": ts,
+                            "last": last, "bid": last, "ask": last, "token": token})
+
+
+class MinuteBars:
+    """Builds 1-minute candles from ticks. Volume is the change in the day's cumulative volume."""
+
+    def __init__(self):
+        self.cur: dict[int, dict] = {}
+        self.base: dict[int, float] = {}
+
+    def add(self, token: int, ts: datetime, price: float, cum_volume: float) -> list[tuple]:
+        minute, closed = ts.replace(second=0, microsecond=0), []
+        c = self.cur.get(token)
+        if c and minute > c["minute"]:
+            closed.append(self._row(token, c))
+            self.base[token] = c["cum"]
+            c = None
+        if c is None:
+            self.base.setdefault(token, cum_volume)
+            c = self.cur[token] = {"minute": minute, "o": price, "h": price, "l": price, "c": price, "cum": cum_volume}
+        c["h"], c["l"], c["c"] = max(c["h"], price), min(c["l"], price), price
+        c["cum"] = max(c["cum"], cum_volume)
+        return closed
+
+    def _row(self, token: int, c: dict) -> tuple:
+        return (token, "1minute", c["minute"].isoformat(), c["o"], c["h"], c["l"], c["c"], max(0.0, c["cum"] - self.base[token]))
+
+    def flush(self) -> list[tuple]:
+        """Current partial bars, for the dashboard."""
+        return [self._row(t, c) for t, c in self.cur.items()]
+
+
+class Vwap:
+    """Running sum(price x volume change) / sum(volume change) for feeds that send no average price."""
+
+    def __init__(self):
+        self.pv: dict[int, float] = {}
+        self.v: dict[int, float] = {}
+        self.last: dict[int, float] = {}
+
+    def add(self, token: int, price: float, cum_volume: float) -> float:
+        dv = max(0.0, cum_volume - self.last.get(token, cum_volume))
+        self.last[token] = max(cum_volume, self.last.get(token, 0))
+        self.pv[token] = self.pv.get(token, 0.0) + price * dv
+        self.v[token] = self.v.get(token, 0.0) + dv
+        return self.pv[token] / self.v[token] if self.v[token] else price
+
+    def seed(self, token: int, rows: list[tuple]) -> None:
+        """Start from REST 1-minute candles (typical price x volume) when joining after the open."""
+        for r in rows:
+            _, _, _, _o, h, lo, c, v = r
+            self.pv[token] = self.pv.get(token, 0.0) + (h + lo + c) / 3 * (v or 0)
+            self.v[token] = self.v.get(token, 0.0) + (v or 0)
+
+
+class Collector:
+    def __init__(self, desk, client: indmoney.Client, token_fn: Callable[..., str], connect: Callable, now: Callable[[], datetime],
+                 until: time = time(15, 35), sleep: Callable = asyncio.sleep):
+        self.desk, self.client, self.token_fn, self.connect, self.now, self.until, self.sleep = (
+            desk, client, token_fn, connect, now, until, sleep)
+        self.bars, self.vwap = MinuteBars(), Vwap()
+        self.dirty: dict[str, dict] = {}
+        self.pending: list[tuple] = []
+        self.ticks, self.last_tick, self.connected = 0, None, False
+        self.last_flush = datetime.min.replace(tzinfo=IST)
+        self.names_by_id: dict[int, str] = {}
+        self.heartbeat = desk.dir / "collector.json"
+        self.logfile = desk.dir / "collector.log"
+
+    # ------------------------------------------------------------ plumbing
+
+    def log(self, text: str) -> None:
+        with self.logfile.open("a") as f:
+            f.write(f"{self.now().isoformat(timespec='seconds')} {text}\n")
+
+    def _beat(self) -> None:
+        tmp = self.heartbeat.with_suffix(".tmp")
+        tmp.write_text(json.dumps({"ts": self.now().isoformat(), "connected": self.connected, "ticks": self.ticks,
+                                   "last_tick": self.last_tick.isoformat() if self.last_tick else None}))
+        os.replace(tmp, self.heartbeat)
+
+    def _flush(self) -> None:
+        n = self.now()
+        if (n - self.last_flush).total_seconds() < 1:
+            return
+        self.last_flush = n
+        if self.dirty:
+            self.desk.put_quotes(self.dirty)
+            self.dirty = {}
+        if self.pending:
+            self.desk.put_candles(self.pending)
+            self.pending = []
+        if self.desk._open_rows():
+            self.desk.mark()
+        self._beat()
+
+    # ------------------------------------------------------------ ticks
+
+    def _on_message(self, raw) -> None:
+        received = self.now()
+        msg = json.loads(raw) if isinstance(raw, (str, bytes)) else raw
+        if isinstance(msg, str):
+            msg = json.loads(msg)
+        got = normalize(msg, received, self.names_by_id)
+        if not got:
+            return
+        symbol, q = got
+        token = q["token"]
+        cum = q.get("volume") or 0
+        if not q.get("vwap"):
+            q["vwap"] = round(self.vwap.add(token, q["last"], cum), 2)
+        self.pending += self.bars.add(token, datetime.fromisoformat(q["ts"]), q["last"], cum)
+        self.dirty[symbol] = q
+        self.ticks += 1
+        self.last_tick = received
+
+    # ------------------------------------------------------------ gaps
+
+    def _backfill(self) -> None:
+        """After a reconnect, fetch the 1-minute bars missed for open positions and apply their stops."""
+        rows = self.desk._open_rows()
+        for p in rows:
+            token = self.desk._token(json.loads(p["legs"])[0]["symbol"])
+            if not token:
+                continue
+            last = self.desk.db.execute("SELECT MAX(ts) AS t FROM candles WHERE token=? AND interval='1minute'", (token,)).fetchone()["t"]
+            start = datetime.fromisoformat(last or p["opened_at"]) - timedelta(minutes=1)
+            try:
+                self.desk.put_candles(self.client.history([token], "1minute", start, self.now()))
+            except (ValueError, OSError) as e:
+                self.log(f"backfill failed: {type(e).__name__}")
+        if rows:
+            self.desk.mark()
+
+    # ------------------------------------------------------------ main loop
+
+    async def _session(self, token: str, reconnected: bool) -> None:
+        instruments = [f"NSE:{i}" for i in self.names_by_id if i != indmoney.INDEX_ID] + [f"NIDX:{indmoney.INDEX_ID}"]
+        async with self.connect(token) as ws:
+            await ws.send(json.dumps({"action": "subscribe", "mode": SUBSCRIBE_MODE, "instruments": instruments}))
+            self.connected = True
+            self.log("connected" + (" (reconnect)" if reconnected else ""))
+            if reconnected:
+                self._backfill()
+            while self.now().time() < self.until:
+                try:
+                    raw = await asyncio.wait_for(ws.recv(), timeout=1.0)
+                    self._on_message(raw)
+                except asyncio.TimeoutError:
+                    pass
+                self._flush()
+
+    async def run(self) -> int:
+        try:
+            ids = self.client.ids(self.desk.cfg["universe"]["equities"], self.desk.dir)
+            self.names_by_id = {v: k for k, v in ids.items()}
+            self.names_by_id[indmoney.INDEX_ID] = NIFTY.split(":")[1]
+            token = self.token_fn()
+        except (TokenError, ValueError) as e:
+            self.log(f"startup failed: {e}")
+            return 2
+        attempt, regenerated, reconnected = 0, False, False
+        while self.now().time() < self.until:
+            try:
+                await self._session(token, reconnected)
+                break
+            except AuthFailure:
+                self.connected = False
+                if regenerated:
+                    self.log("token rejected again after one regeneration; stopping")
+                    return 2
+                regenerated = True
+                self.log("token rejected; regenerating once")
+                try:
+                    token = self.token_fn(fresh=True)
+                except TokenError as e:
+                    self.log(f"could not regenerate: {e}")
+                    return 2
+            except (ConnectionError, OSError, asyncio.TimeoutError) as e:
+                self.connected = False
+                self.log(f"disconnected: {type(e).__name__}")
+                self._beat()
+                await self.sleep(BACKOFF[min(attempt, len(BACKOFF) - 1)])
+                attempt += 1
+            reconnected = True
+        self.connected = False
+        self._flush()
+        self._beat()
+        return 0
+
+
+def connector(url: str = "wss://ws-prices.indstocks.com/api/v1/ws/prices"):
+    """Real WebSocket connect: maps handshake and close errors to AuthFailure or ConnectionError."""
+    import websockets
+
+    class _Ctx:
+        def __init__(self, token):
+            self.token, self.ws = token, None
+
+        async def __aenter__(self):
+            try:
+                self.ws = await websockets.connect(url, additional_headers={"Authorization": self.token})
+            except websockets.InvalidStatus as e:
+                if e.response.status_code in (401, 403):
+                    raise AuthFailure from None
+                raise ConnectionError(f"HTTP {e.response.status_code}") from None
+            except (websockets.WebSocketException, OSError) as e:
+                raise ConnectionError(type(e).__name__) from None
+            return self
+
+        async def send(self, data):
+            await self.ws.send(data)
+
+        async def recv(self):
+            try:
+                return await self.ws.recv()
+            except websockets.ConnectionClosed as e:
+                reason = (e.rcvd.reason if e.rcvd else "") or ""
+                if e.rcvd and (e.rcvd.code in (1008, 4001, 4003) or any(w in reason.lower() for w in ("auth", "token", "unauthor"))):
+                    raise AuthFailure from None
+                raise ConnectionError("closed") from None
+
+        async def __aexit__(self, *exc):
+            if self.ws:
+                await self.ws.close()
+
+    return _Ctx
+
+
+def run_collect(open_desk, until: str | None) -> int:
+    from .cli import data_dir, token_manager
+    desk, mgr = open_desk(), token_manager()
+    hh, mm = (until or "15:35").split(":")
+
+    def token_fn(fresh: bool = False) -> str:
+        return mgr.refresh() if fresh else mgr.token()
+
+    c = Collector(desk, indmoney.Client(mgr.token), token_fn, connector(), lambda: datetime.now(IST), time(int(hh), int(mm)))
+    Path(data_dir()).mkdir(parents=True, exist_ok=True)
+    return asyncio.run(c.run())

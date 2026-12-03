@@ -80,10 +80,11 @@ def test_list_keeps_the_top_six_by_relative_volume():
 
 
 def store(desk, clock, symbol="NSE:INFY", token=408065, bars=None):
+    """Default history is volatile enough (ATR 32, so risk 8) for a 2R target to clear charges."""
     q = equity_quote(clock, 1002.9, 1003.1)
     q["instrument_token"] = token
     desk.ingest({"data": {symbol: q}})
-    for tok, rows in ((token, bars or history()), (256265, NIFTY)):
+    for tok, rows in ((token, bars or history(daily_range=32)), (256265, NIFTY)):
         desk.ingest({"data": [{"date": b["ts"], **{k: b[k] for k in ("open", "high", "low", "close", "volume")}} for b in rows]},
                     {"mode": "historical", "instrument_token": tok, "interval": "15minute"})
 
@@ -95,10 +96,10 @@ def orb(desk, clock):
     return desk
 
 
-def go(desk, clock, **kw):
-    q = equity_quote(clock, 1004.9, 1005.0)
-    desk.ingest({"data": {"NSE:INFY": q}})
-    return submit(desk, trade(side=kw.pop("side", "BUY"), stop=999.5, target=1017, setup=kw.pop("setup", "orb15")), **kw)
+def go(desk, clock, bid=1004.0, ask=1004.1, stop=996, target=1020, **kw):
+    """Enter at the list's own stop (996) and target (1020) just above the 1004 range high."""
+    desk.ingest({"data": {"NSE:INFY": equity_quote(clock, bid, ask)}})
+    return submit(desk, trade(side=kw.pop("side", "BUY"), stop=stop, target=target, setup=kw.pop("setup", "orb15")), **kw)
 
 
 def test_the_list_is_built_after_0930_stored_and_frozen(desk, clock):
@@ -135,7 +136,7 @@ def test_orb15_needs_the_range_broken_and_stops_at_three_a_day(orb, clock):
     store(orb, clock)
     orb.build_watchlist()
     orb.ingest({"data": {"NSE:INFY": equity_quote(clock, 1002.9, 1003.0)}})
-    assert "not broken" in submit(orb, trade(stop=999.5, target=1017, setup="orb15"), cycle="a")["reasons"][0]
+    assert "not broken" in submit(orb, trade(stop=996, target=1020, setup="orb15"), cycle="a")["reasons"][0]
     for i in range(3):
         assert go(orb, clock, cycle=f"f{i}")["status"] == "filled"
         orb.db.execute("UPDATE positions SET status='closed', net=0, closed_at=opened_at")
@@ -164,6 +165,22 @@ def test_hook_keeps_a_long_history_out_of_the_session(tmp_path):
             for i in range(120)]
     event = {"tool_input": {"mode": "historical", "instrument_token": 1, "interval": "15minute"}, "tool_response": {"data": rows}}
     p = subprocess.run([sys.executable, str(ROOT / ".claude/hooks/capture_market.py")], input=json.dumps(event), text=True,
-                       capture_output=True, check=True, env={**os.environ, "PAPERDESK_DATA": str(tmp_path)})
+                       capture_output=True, check=True, env={**os.environ, "PAPERDESK_DATA": str(tmp_path), "PAPERDESK_DATA_SOURCE": "kite"})
     out = json.loads(p.stdout)["hookSpecificOutput"]
     assert "120 candles" in out["updatedMCPToolOutput"][0]["text"]
+
+
+def test_orb15_must_use_the_lists_stop_and_target(orb, clock):
+    store(orb, clock)
+    orb.build_watchlist()
+    assert "stop 996" in go(orb, clock, cycle="a", stop=999.5)["reasons"][0]
+    assert "target 1020" in go(orb, clock, cycle="b", target=1017)["reasons"][0]
+    assert go(orb, clock, cycle="c")["status"] == "filled"
+
+
+def test_orb15_does_not_chase_a_break_that_has_run_away(orb, clock):
+    store(orb, clock)
+    orb.build_watchlist()
+    # range high 1004, risk 8: more than a quarter of that (2) beyond the level is chasing
+    assert "chasing" in go(orb, clock, bid=1006.4, ask=1006.5, cycle="a")["reasons"][0]
+    assert go(orb, clock, cycle="b")["status"] == "filled"

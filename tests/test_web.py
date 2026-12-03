@@ -1,4 +1,5 @@
 import json
+from datetime import timedelta
 import threading
 import urllib.error
 import urllib.request
@@ -86,7 +87,7 @@ def test_hook_passes_the_request_so_candles_are_stored(tmp_path):
     event = {"tool_input": {"mode": "historical", "instrument_token": 256265, "interval": "5minute"},
              "tool_response": {"data": [{"date": "2026-12-01T09:15:00+05:30", "open": 1, "high": 2, "low": 1, "close": 2}]}}
     p = subprocess.run([sys.executable, str(ROOT / ".claude/hooks/capture_market.py")], input=json.dumps(event), check=False,
-                       text=True, capture_output=True, env={**os.environ, "PAPERDESK_DATA": str(tmp_path)})
+                       text=True, capture_output=True, env={**os.environ, "PAPERDESK_DATA": str(tmp_path), "PAPERDESK_DATA_SOURCE": "kite"})
     assert "1 candles" in p.stdout, p.stdout + p.stderr
 
 
@@ -190,3 +191,62 @@ def test_an_after_close_quote_without_bid_or_ask_is_valued_at_the_last_price(des
     p = s["positions"][0]
     assert p["last"] == 1005.0 and 0 < p["open_pnl"] < 5 * 199 * 2 and s["day_pnl"] == p["open_pnl"]
     assert s["book"][0]["exit"] == pytest.approx(1005 * 0.9998, abs=0.01)
+
+
+# ---------------------------------------------------------------- collector-backed dashboard (INDmoney source)
+
+def one_minute(token, start_min, n, base=100.0):
+    rows = []
+    for i in range(n):
+        m = start_min + i
+        ts = f"2026-12-01T{9 + m // 60:02d}:{m % 60:02d}:00+05:30"
+        rows.append((token, "1minute", ts, base + i, base + i + 2, base + i - 1, base + i + 1, 10 + i))
+    return rows
+
+
+def test_one_minute_bars_aggregate_to_five_minute_bars_aligned_to_0915(desk):
+    desk.put_candles(one_minute(7, 15, 10))  # 09:15 .. 09:24
+    out = web.bars(desk, 7, 5, "2026-12-01")
+    assert [b["ts"][11:16] for b in out] == ["09:15", "09:20"]
+    assert out[0] == {"ts": "2026-12-01T09:15:00+05:30", "open": 100.0, "high": 106.0, "low": 99.0, "close": 105.0,
+                      "volume": 10 + 11 + 12 + 13 + 14}
+    assert out[1]["open"] == 105.0 and out[1]["close"] == 110.0 and out[1]["volume"] == 15 + 16 + 17 + 18 + 19
+
+
+def test_api_charts_nifty_from_collector_candles(desk, clock):
+    desk.cfg["data"] = {"source": "indmoney"}
+    desk.put_candles(one_minute(desk._index_token(), 15, 10))
+    s = web.snapshot(desk)
+    assert [c["ts"][11:16] for c in s["candles"]] == ["09:15", "09:20"]
+
+
+def test_live_uses_collector_quotes_when_source_is_indmoney(desk, clock):
+    desk.cfg["data"] = {"source": "indmoney"}
+    q = {"volume": 1, "vwap": 1, "prev_close": 1, "high": 1, "low": 1, "ts": clock.now.isoformat(), "traded": None,
+         "last": 1234.5, "bid": 1234.4, "ask": 1234.6, "token": 7}
+    desk.put_quotes({"NSE:INFY": q})
+    desk.put_candles(one_minute(7, 15, 3))
+
+    class Boom:
+        def live(self, *a):
+            raise AssertionError("Yahoo must not be called")
+
+    server = web.make_server(lambda: desk.__class__(desk.dir, desk.cfg, desk.now), port=0, feed=Boom())
+    threading.Thread(target=server.serve_forever, daemon=True).start()
+    try:
+        got = json.load(urllib.request.urlopen(f"http://127.0.0.1:{server.server_address[1]}/live?symbol=INFY"))
+    finally:
+        server.shutdown()
+        server.server_close()
+    assert got["price"] == 1234.5 and got["ts"] == clock.now.isoformat() and len(got["candles"]) == 3
+
+
+def test_api_reports_feed_state_and_a_stale_feed(desk, clock):
+    last = (clock.now - timedelta(seconds=60)).isoformat()
+    (desk.dir / "collector.json").write_text(json.dumps({"ts": clock.now.isoformat(), "connected": True, "ticks": 5, "last_tick": last}))
+    f = web.snapshot(desk)["feed"]
+    assert f["connected"] is True and f["age_seconds"] >= 60
+
+
+def test_api_feed_is_empty_without_a_collector(desk):
+    assert web.snapshot(desk)["feed"] == {"connected": False, "last_tick": None, "age_seconds": None}

@@ -9,7 +9,16 @@
       "Bash(.venv/bin/paperdesk submit:*)",
       "Bash(.venv/bin/paperdesk review:*)",
       "Bash(date)",
-      "Write(decisions/**)"
+      "Write(decisions/**)",
+      "Bash(.venv/bin/paperdesk watchlist:*)",
+      "Bash(.venv/bin/paperdesk history-needed)",
+      "Bash(.venv/bin/paperdesk lesson:*)",
+      "Bash(.venv/bin/paperdesk lessons)",
+      "Bash(.venv/bin/paperdesk token)",
+      "Bash(.venv/bin/paperdesk history-sync)",
+      "Bash(.venv/bin/paperdesk xcheck)",
+      "Bash(.venv/bin/paperdesk collect:*)",
+      "Bash(.venv/bin/paperdesk tickets)"
     ],
     "deny": [
       "mcp__claude_ai_Kite_Zerodha__orders",

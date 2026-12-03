@@ -30,6 +30,9 @@ def equity_quote(clock, bid, ask, last=None, volume=2_000_000, avg=None, prev=10
 def cfg():
     c = tomllib.loads((ROOT / "config.toml").read_text())
     # Rules are tested against fixed numbers, so changing the live limits does not change the tests.
+    c["approval"] = {"required": False, "timeout_minutes": 5}  # live config asks the user; engine tests fill directly
+    c["data"] = {"source": "kite"}  # live config uses the collector; these tests feed Kite-shaped quotes
+    c["market"]["index_token"] = 256265
     c["selection"] = {"only_setup": None}  # other setups stay testable; the live desk allows orb15 only
     c["risk"].update(max_open_risk_pct=4.0, max_positions=4, max_entries_per_day=6, max_capital_used_pct=60.0)
     return c

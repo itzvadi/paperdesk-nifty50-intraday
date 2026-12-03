@@ -6,7 +6,8 @@ from datetime import date
 
 RULES = {"min_rvol": 1.5, "max_spread_pct": 0.05, "min_atr_pct": 1.2, "min_stop_pct": 0.3, "max_stop_pct": 1.0,
          "min_value_cr": 15, "atr_fraction": 0.25, "target_r": 2.0, "size": 6, "min_sessions": 10, "lookback": 14,
-         "build_after": "09:30", "refresh_after": "10:30", "no_entry_after": "11:30", "max_per_day": 3}
+         "build_after": "09:30", "refresh_after": "10:30", "no_entry_after": "11:30", "max_per_day": 3,
+         "max_chase_r": 0.25}  # entry may be at most this many stop-distances beyond the break level
 OPENING = "09:15"
 
 
