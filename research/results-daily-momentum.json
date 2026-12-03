@@ -1,0 +1,142 @@
+{
+ "setup": "momentum",
+ "names": 49,
+ "first": "2013-03-28",
+ "last": "2026-12-03",
+ "slip": {
+  "0.05%": {
+   "all": {
+    "strategy": {
+     "months": 156,
+     "cagr_pct": 27.1,
+     "sharpe": 0.84,
+     "max_dd_pct": 21.4
+    },
+    "equal_weight_50": {
+     "months": 156,
+     "cagr_pct": 21.9,
+     "sharpe": 1.21,
+     "max_dd_pct": 28.1
+    },
+    "nifty": {
+     "months": 156,
+     "cagr_pct": 11.6,
+     "sharpe": 0.76,
+     "max_dd_pct": 32.2
+    },
+    "months_invested": 112
+   },
+   "excess_vs_equal_weight_monthly_pct": 0.53,
+   "excess_t": 0.84,
+   "before_holdout": {
+    "strategy": {
+     "months": 150,
+     "cagr_pct": 28.3,
+     "sharpe": 0.86,
+     "max_dd_pct": 21.4
+    },
+    "equal_weight_50": {
+     "months": 150,
+     "cagr_pct": 22.2,
+     "sharpe": 1.22,
+     "max_dd_pct": 28.1
+    },
+    "nifty": {
+     "months": 150,
+     "cagr_pct": 11.2,
+     "sharpe": 0.75,
+     "max_dd_pct": 32.2
+    },
+    "months_invested": 112
+   },
+   "holdout_last_6m": {
+    "strategy": {
+     "months": 6,
+     "cagr_pct": 0.0,
+     "sharpe": 0,
+     "max_dd_pct": 0.0
+    },
+    "equal_weight_50": {
+     "months": 6,
+     "cagr_pct": 13.6,
+     "sharpe": 0.77,
+     "max_dd_pct": 8.1
+    },
+    "nifty": {
+     "months": 6,
+     "cagr_pct": 22.6,
+     "sharpe": 1.07,
+     "max_dd_pct": 9.5
+    },
+    "months_invested": 0
+   }
+  },
+  "0.10%": {
+   "all": {
+    "strategy": {
+     "months": 156,
+     "cagr_pct": 26.7,
+     "sharpe": 0.83,
+     "max_dd_pct": 21.5
+    },
+    "equal_weight_50": {
+     "months": 156,
+     "cagr_pct": 21.9,
+     "sharpe": 1.21,
+     "max_dd_pct": 28.1
+    },
+    "nifty": {
+     "months": 156,
+     "cagr_pct": 11.6,
+     "sharpe": 0.76,
+     "max_dd_pct": 32.2
+    },
+    "months_invested": 112
+   },
+   "excess_vs_equal_weight_monthly_pct": 0.5,
+   "excess_t": 0.8,
+   "before_holdout": {
+    "strategy": {
+     "months": 150,
+     "cagr_pct": 27.9,
+     "sharpe": 0.85,
+     "max_dd_pct": 21.5
+    },
+    "equal_weight_50": {
+     "months": 150,
+     "cagr_pct": 22.2,
+     "sharpe": 1.22,
+     "max_dd_pct": 28.1
+    },
+    "nifty": {
+     "months": 150,
+     "cagr_pct": 11.2,
+     "sharpe": 0.75,
+     "max_dd_pct": 32.2
+    },
+    "months_invested": 112
+   },
+   "holdout_last_6m": {
+    "strategy": {
+     "months": 6,
+     "cagr_pct": 0.0,
+     "sharpe": 0,
+     "max_dd_pct": 0.0
+    },
+    "equal_weight_50": {
+     "months": 6,
+     "cagr_pct": 13.6,
+     "sharpe": 0.77,
+     "max_dd_pct": 8.1
+    },
+    "nifty": {
+     "months": 6,
+     "cagr_pct": 22.6,
+     "sharpe": 1.07,
+     "max_dd_pct": 9.5
+    },
+    "months_invested": 0
+   }
+  }
+ }
+}

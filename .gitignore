@@ -12,3 +12,6 @@ backups/
 backups/
 journal/lessons.md
 *.tar.gz
+research/data/
+research/*.log
+research/log-*.txt

@@ -1,0 +1,240 @@
+{
+ "setup": "dip_buy",
+ "names": 49,
+ "first": "2013-03-28",
+ "last": "2026-12-03",
+ "slip": {
+  "0.05%": {
+   "all": {
+    "trades": 4445,
+    "avg_r": -0.02,
+    "t": -1.85,
+    "win_pct": 60,
+    "avg_net_pct": -0.0
+   },
+   "before_holdout": {
+    "trades": 4320,
+    "avg_r": -0.016,
+    "t": -1.49,
+    "win_pct": 60,
+    "avg_net_pct": 0.02
+   },
+   "holdout_last_6m": {
+    "trades": 125,
+    "avg_r": -0.146,
+    "t": -2.78,
+    "win_pct": 47,
+    "avg_net_pct": -0.61
+   },
+   "by_year": {
+    "2014": {
+     "trades": 385,
+     "avg_r": 0.046,
+     "t": 1.57,
+     "win_pct": 62,
+     "avg_net_pct": 0.44
+    },
+    "2015": {
+     "trades": 285,
+     "avg_r": -0.006,
+     "t": -0.15,
+     "win_pct": 59,
+     "avg_net_pct": 0.0
+    },
+    "2016": {
+     "trades": 280,
+     "avg_r": -0.033,
+     "t": -0.86,
+     "win_pct": 63,
+     "avg_net_pct": -0.16
+    },
+    "2017": {
+     "trades": 336,
+     "avg_r": 0.02,
+     "t": 0.62,
+     "win_pct": 62,
+     "avg_net_pct": 0.18
+    },
+    "2018": {
+     "trades": 283,
+     "avg_r": -0.043,
+     "t": -1.19,
+     "win_pct": 59,
+     "avg_net_pct": -0.18
+    },
+    "2019": {
+     "trades": 289,
+     "avg_r": -0.044,
+     "t": -1.25,
+     "win_pct": 58,
+     "avg_net_pct": -0.07
+    },
+    "2020": {
+     "trades": 278,
+     "avg_r": 0.06,
+     "t": 1.55,
+     "win_pct": 65,
+     "avg_net_pct": 0.38
+    },
+    "2021": {
+     "trades": 517,
+     "avg_r": -0.007,
+     "t": -0.14,
+     "win_pct": 62,
+     "avg_net_pct": 0.06
+    },
+    "2022": {
+     "trades": 334,
+     "avg_r": -0.103,
+     "t": -2.69,
+     "win_pct": 54,
+     "avg_net_pct": -0.5
+    },
+    "2023": {
+     "trades": 363,
+     "avg_r": -0.043,
+     "t": -1.35,
+     "win_pct": 60,
+     "avg_net_pct": -0.08
+    },
+    "2024": {
+     "trades": 505,
+     "avg_r": 0.01,
+     "t": 0.34,
+     "win_pct": 61,
+     "avg_net_pct": 0.17
+    },
+    "2025": {
+     "trades": 357,
+     "avg_r": -0.005,
+     "t": -0.15,
+     "win_pct": 59,
+     "avg_net_pct": -0.0
+    },
+    "2026": {
+     "trades": 233,
+     "avg_r": -0.185,
+     "t": -4.23,
+     "win_pct": 48,
+     "avg_net_pct": -0.64
+    }
+   }
+  },
+  "0.10%": {
+   "all": {
+    "trades": 4445,
+    "avg_r": -0.041,
+    "t": -3.78,
+    "win_pct": 58,
+    "avg_net_pct": -0.1
+   },
+   "before_holdout": {
+    "trades": 4320,
+    "avg_r": -0.037,
+    "t": -3.37,
+    "win_pct": 59,
+    "avg_net_pct": -0.08
+   },
+   "holdout_last_6m": {
+    "trades": 125,
+    "avg_r": -0.169,
+    "t": -3.2,
+    "win_pct": 44,
+    "avg_net_pct": -0.71
+   },
+   "by_year": {
+    "2014": {
+     "trades": 385,
+     "avg_r": 0.028,
+     "t": 0.95,
+     "win_pct": 60,
+     "avg_net_pct": 0.34
+    },
+    "2015": {
+     "trades": 285,
+     "avg_r": -0.025,
+     "t": -0.61,
+     "win_pct": 59,
+     "avg_net_pct": -0.1
+    },
+    "2016": {
+     "trades": 280,
+     "avg_r": -0.053,
+     "t": -1.39,
+     "win_pct": 60,
+     "avg_net_pct": -0.26
+    },
+    "2017": {
+     "trades": 336,
+     "avg_r": -0.002,
+     "t": -0.06,
+     "win_pct": 60,
+     "avg_net_pct": 0.08
+    },
+    "2018": {
+     "trades": 283,
+     "avg_r": -0.062,
+     "t": -1.72,
+     "win_pct": 58,
+     "avg_net_pct": -0.28
+    },
+    "2019": {
+     "trades": 289,
+     "avg_r": -0.065,
+     "t": -1.82,
+     "win_pct": 57,
+     "avg_net_pct": -0.17
+    },
+    "2020": {
+     "trades": 278,
+     "avg_r": 0.042,
+     "t": 1.08,
+     "win_pct": 64,
+     "avg_net_pct": 0.28
+    },
+    "2021": {
+     "trades": 517,
+     "avg_r": -0.026,
+     "t": -0.51,
+     "win_pct": 61,
+     "avg_net_pct": -0.04
+    },
+    "2022": {
+     "trades": 334,
+     "avg_r": -0.123,
+     "t": -3.22,
+     "win_pct": 52,
+     "avg_net_pct": -0.6
+    },
+    "2023": {
+     "trades": 363,
+     "avg_r": -0.068,
+     "t": -2.11,
+     "win_pct": 58,
+     "avg_net_pct": -0.18
+    },
+    "2024": {
+     "trades": 505,
+     "avg_r": -0.011,
+     "t": -0.37,
+     "win_pct": 60,
+     "avg_net_pct": 0.07
+    },
+    "2025": {
+     "trades": 357,
+     "avg_r": -0.031,
+     "t": -0.89,
+     "win_pct": 58,
+     "avg_net_pct": -0.1
+    },
+    "2026": {
+     "trades": 233,
+     "avg_r": -0.207,
+     "t": -4.73,
+     "win_pct": 45,
+     "avg_net_pct": -0.73
+    }
+   }
+  }
+ }
+}

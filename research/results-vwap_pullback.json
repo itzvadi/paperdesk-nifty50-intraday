@@ -1,0 +1,100 @@
+{
+ "setup": "vwap_pullback",
+ "days": 563,
+ "first": "2024-08-27",
+ "last": "2026-12-02",
+ "slip": {
+  "0.05%": {
+   "all": {
+    "trades": 1041,
+    "avg_r": -0.281,
+    "t": -7.04,
+    "win_pct": 34,
+    "net_rs": -265955
+   },
+   "holdout_last_6m": {
+    "trades": 245,
+    "avg_r": -0.294,
+    "t": -3.65,
+    "win_pct": 36,
+    "net_rs": -58493
+   },
+   "before_holdout": {
+    "trades": 796,
+    "avg_r": -0.277,
+    "t": -6.03,
+    "win_pct": 34,
+    "net_rs": -207462
+   },
+   "by_year": {
+    "2024": {
+     "trades": 150,
+     "avg_r": -0.406,
+     "t": -4.1,
+     "win_pct": 29,
+     "net_rs": -62752
+    },
+    "2025": {
+     "trades": 443,
+     "avg_r": -0.325,
+     "t": -5.39,
+     "win_pct": 32,
+     "net_rs": -127108
+    },
+    "2026": {
+     "trades": 448,
+     "avg_r": -0.196,
+     "t": -3.12,
+     "win_pct": 38,
+     "net_rs": -76095
+    }
+   }
+  },
+  "0.10%": {
+   "all": {
+    "trades": 1231,
+    "avg_r": -0.479,
+    "t": -13.55,
+    "win_pct": 30,
+    "net_rs": -538342
+   },
+   "holdout_last_6m": {
+    "trades": 287,
+    "avg_r": -0.47,
+    "t": -6.5,
+    "win_pct": 32,
+    "net_rs": -117201
+   },
+   "before_holdout": {
+    "trades": 944,
+    "avg_r": -0.481,
+    "t": -11.89,
+    "win_pct": 29,
+    "net_rs": -421141
+   },
+   "by_year": {
+    "2024": {
+     "trades": 179,
+     "avg_r": -0.575,
+     "t": -6.49,
+     "win_pct": 26,
+     "net_rs": -101436
+    },
+    "2025": {
+     "trades": 537,
+     "avg_r": -0.514,
+     "t": -9.73,
+     "win_pct": 28,
+     "net_rs": -246466
+    },
+    "2026": {
+     "trades": 515,
+     "avg_r": -0.409,
+     "t": -7.3,
+     "win_pct": 33,
+     "net_rs": -190440
+    }
+   }
+  }
+ }
+}
