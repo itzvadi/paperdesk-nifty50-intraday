@@ -116,3 +116,23 @@ def test_lock_excludes_other_holders(ind):
     fd = open(ind.dir / "desk.lock", "w")
     fcntl.flock(fd, fcntl.LOCK_EX | fcntl.LOCK_NB)
     fd.close()
+
+
+def test_entry_is_refused_without_a_real_order_book(ind, clock):
+    from tests.test_equity import trade
+    ind.put_quotes({INFY: quote(clock, 1000, bid=1000, ask=1000)})  # bid = ask = last: the book is a stand-in
+    r = ind.submit({"cycle_id": "c1", "market_view": "v", "decisions": [trade()]})[0]
+    assert r["status"] == "rejected" and "order book" in r["reasons"][0]
+
+
+def test_entry_is_allowed_with_a_real_order_book(ind, clock):
+    from tests.test_equity import trade
+    ind.put_quotes({INFY: {**quote(clock, 1000, bid=999.9, ask=1000.1), "book": "real"}})
+    r = ind.submit({"cycle_id": "c1", "market_view": "v", "decisions": [trade()]})[0]
+    assert r["status"] == "filled", r
+
+
+def test_exits_still_work_without_a_real_order_book(ind, clock):
+    ind.put_quotes({INFY: quote(clock, 94)})
+    open_row(ind)
+    assert ind.mark()[0]["reason"] == "stop"

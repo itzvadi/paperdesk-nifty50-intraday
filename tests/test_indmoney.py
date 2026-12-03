@@ -96,3 +96,38 @@ def test_token_is_sent_only_as_the_authorization_param():
     client(g).history([1], "15minute", end - timedelta(days=1), end)
     assert g.calls[0][1]["Authorization"] == "dummy-token"
     assert "dummy-token" not in g.calls[0][0]
+
+
+# ---------------------------------------------------------------- order book (REST depth)
+
+def depth_reply(books):
+    """books: {id: [(bid_price, bid_qty, ask_price, ask_qty), ...]} in the shape INDmoney returns (strings with commas)."""
+    data = {}
+    for i, levels in books.items():
+        data[f"NSE_{i}"] = {"market_depth": {f"NSE_{i}": {"aggregate": {}, "depth": [
+            {"buy": {"quantity": f"{bq:,}", "price": f"{bp:,.2f}"}, "sell": {"quantity": f"{aq:,}", "price": f"{ap:,.2f}"}}
+            for bp, bq, ap, aq in levels]}}}
+    return 200, {"status": "success", "data": data}
+
+
+def test_depth_parses_best_bid_ask_and_comma_numbers():
+    g = FakeGet(lambda p, q: depth_reply({1594: [(1161.5, 3296, 1161.6, 14), (1161.4, 57, 1161.7, 11)]}))
+    got = client(g).depth([1594])
+    assert got == {1594: {"bid": 1161.5, "ask": 1161.6, "bid_qty": 3296, "ask_qty": 14}}
+    assert g.calls[0][0] == "/market/quotes/mkt" and g.calls[0][1]["scrip-codes"] == "NSE_1594"
+
+
+def test_depth_skips_instruments_with_an_empty_or_one_sided_book():
+    g = FakeGet(lambda p, q: depth_reply({1: [], 2: [(0.0, 0, 100.0, 5)], 3: [(99.0, 5, 100.0, 5)]}))
+    assert list(client(g).depth([1, 2, 3])) == [3]
+
+
+def test_depth_batches_large_requests():
+    g = FakeGet(lambda p, q: depth_reply({int(x.split("_")[1]): [(10.0, 1, 10.1, 1)] for x in q["scrip-codes"].split(",")}))
+    got = client(g).depth(list(range(250)))
+    assert len(got) == 250 and len(g.calls) == 3
+
+
+def test_depth_403_raises_token_error():
+    with pytest.raises(TokenError):
+        client(FakeGet(lambda p, q: (403, "no"))).depth([1])

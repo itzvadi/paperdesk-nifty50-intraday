@@ -90,6 +90,14 @@ class FakeClient:
     def ids(self, names, cache_dir):
         return {n: 1000 + i for i, n in enumerate(names)}
 
+    def depth(self, ids):
+        self.depth_calls = getattr(self, "depth_calls", []) + [list(ids)]
+        if isinstance(self.book, Exception):
+            raise self.book
+        return {i: b for i, b in self.book.items() if i in ids}
+
+    book = {}
+
     def history(self, ids, interval, start, end, index=False):
         self.calls.append((ids, interval, start, end))
         return self.rows
@@ -129,7 +137,7 @@ def rig(tmp_path, cfg):
 def seed(desk, clock, infy, bid=999.9, ask=1000.0):
     names = {infy: "INFY"}
     sym, q = fake_normalize(tick(infy, 1000, bid, ask), clock.now, names)
-    desk.put_quotes({sym: {**q, "vwap": 1000.0}})
+    desk.put_quotes({sym: {**q, "vwap": 1000.0, "book": "real"}})
 
 
 def run(c):
@@ -177,7 +185,10 @@ def test_one_subscribe_message_for_fifty_names_and_the_index(rig):
 
 def test_collector_quotes_let_a_paper_entry_fill(rig):
     desk, clock, build, infy = rig
-    c, *_ = build([[("tick", tick(infy, 1000, 999.9, 1000.0)), ("tick", tick(infy, 1000, 999.9, 1000.0)), ("end", None)]])
+    watch(desk, clock, ["INFY"])
+    c, *_ = build([[("tick", tick(infy, 1000, 999.9, 1000.0)), ("tick", tick(infy, 1000, 999.9, 1000.0)),
+                    ("tick", tick(infy, 1000, 999.9, 1000.0)), ("end", None)]])
+    c.client.book = {infy: {"bid": 999.9, "ask": 1000.1, "bid_qty": 10, "ask_qty": 10}}
     run(c)
     clock.now = T0 + timedelta(seconds=2)
     r = desk.submit({"cycle_id": "c1", "market_view": "v", "decisions": [trade()]})
@@ -317,3 +328,77 @@ def test_normalize_ignores_unknown_instruments_and_other_messages():
     assert real_normalize({"mode": "quote", "instrument": "9", "timestamp": 1, "data": {"close": 1}}, T0, IDS) is None
     assert real_normalize({"type": "subscribed"}, T0, IDS) is None
     assert real_normalize({"mode": "quote", "instrument": "1594", "timestamp": 1796269516364, "data": {}}, T0, IDS) is None
+
+
+# ---------------------------------------------------------------- real order book for tracked names
+
+def watch(desk, clock, names):
+    items = [{"symbol": n, "side": "BUY", "or_high": 1, "or_low": 1, "stop": 1, "target": 1} for n in names]
+    desk.db.execute("INSERT INTO watchlists VALUES(?,?,?,?)", (clock.now.date().isoformat(), clock.now.isoformat(), 1,
+                                                                json.dumps({"list": items})))
+    desk.db.commit()
+
+
+def quote_of(desk, symbol):
+    return json.loads(desk.db.execute("SELECT data FROM quotes WHERE symbol=?", (symbol,)).fetchone()["data"])
+
+
+def test_watchlist_names_get_a_real_book_and_others_fall_back_to_last(rig):
+    desk, clock, build, infy = rig
+    watch(desk, clock, ["INFY"])
+    c, *_ = build([[("tick", tick(infy, 1000)), ("tick", tick(infy, 1000)), ("tick", tick(infy + 1, 500)), ("end", None)]])
+    c.client.book = {infy: {"bid": 999.9, "ask": 1000.1, "bid_qty": 10, "ask_qty": 10}}
+    run(c)
+    q = quote_of(desk, "NSE:INFY")
+    assert (q["bid"], q["ask"], q["book"]) == (999.9, 1000.1, "real")
+    other = quote_of(desk, "NSE:" + desk.cfg["universe"]["equities"][desk.cfg["universe"]["equities"].index("INFY") + 1])
+    assert other["bid"] == other["ask"] == other["last"] and other["book"] == "last"
+    assert all(infy in call and len(call) == 1 for call in c.client.depth_calls)
+
+
+def test_open_positions_are_tracked_even_off_the_watchlist(rig):
+    desk, clock, build, infy = rig
+    seed(desk, clock, infy)
+    assert desk.submit({"cycle_id": "c1", "market_view": "v", "decisions": [trade()]})[0]["status"] == "filled"
+    c, *_ = build([[("tick", tick(infy, 1000)), ("tick", tick(infy, 1000)), ("end", None)]])
+    c.client.book = {infy: {"bid": 999.9, "ask": 1000.1, "bid_qty": 10, "ask_qty": 10}}
+    run(c)
+    assert c.client.depth_calls and quote_of(desk, "NSE:INFY")["book"] == "real"
+
+
+def test_book_failure_falls_back_to_last_and_keeps_the_collector_running(rig):
+    desk, clock, build, infy = rig
+    watch(desk, clock, ["INFY"])
+    c, *_ = build([[("tick", tick(infy, 1000)), ("tick", tick(infy, 1000)), ("end", None)]])
+    c.client.book = ValueError("HTTP 500")
+    assert run(c) == 0
+    q = quote_of(desk, "NSE:INFY")
+    assert q["bid"] == q["ask"] == q["last"] and q["book"] == "last"
+
+
+def test_a_stale_book_is_not_used(rig):
+    desk, clock, build, infy = rig
+    watch(desk, clock, ["INFY"])
+    c, *_ = build([[("tick", tick(infy, 1000)), ("silence", 5), ("silence", 20), ("tick", tick(infy, 1000)), ("end", None)]])
+    c.client.book = {infy: {"bid": 999.9, "ask": 1000.1, "bid_qty": 10, "ask_qty": 10}}
+    c.book_ttl = 10
+    orig = c.client.depth
+    calls = []
+
+    def flaky(ids):
+        calls.append(1)
+        if len(calls) > 1:
+            raise ValueError("down")
+        return orig(ids)
+    c.client.depth = flaky
+    run(c)
+    assert quote_of(desk, "NSE:INFY")["book"] == "last"
+
+
+def test_crossed_book_is_ignored(rig):
+    desk, clock, build, infy = rig
+    watch(desk, clock, ["INFY"])
+    c, *_ = build([[("tick", tick(infy, 1000)), ("tick", tick(infy, 1000)), ("end", None)]])
+    c.client.book = {infy: {"bid": 1001.0, "ask": 1000.0, "bid_qty": 1, "ask_qty": 1}}
+    run(c)
+    assert quote_of(desk, "NSE:INFY")["book"] == "last"

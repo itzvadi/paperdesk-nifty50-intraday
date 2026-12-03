@@ -20,6 +20,7 @@ from .indmoney_auth import TokenError
 REST = "https://api.indstocks.com"
 INDEX_ID = 40000001
 BATCH = 5
+DEPTH_BATCH = 100
 RANGE_DAYS = {**dict.fromkeys(("1minute", "2minute", "3minute", "4minute", "5minute", "10minute", "15minute", "30minute"), 7),
               **dict.fromkeys(("60minute", "120minute", "180minute", "240minute"), 15),
               **dict.fromkeys(("1day", "1week", "1month"), 365)}
@@ -80,6 +81,23 @@ class Client:
         if missing:
             raise ValueError(f"no INDmoney id for: {', '.join(missing)}")
         return {n: table[n] for n in names}
+
+    def depth(self, ids: list[int]) -> dict[int, dict]:
+        """Best bid and ask per instrument from the 5-level order book. Instruments with an empty or one-sided book are left out."""
+        num = lambda v: float(str(v).replace(",", ""))  # noqa: E731 - INDmoney sends "1,161.50"
+        out = {}
+        for i in range(0, len(ids), DEPTH_BATCH):
+            batch = ids[i:i + DEPTH_BATCH]
+            body = self._call("/market/quotes/mkt", {"scrip-codes": ",".join(f"NSE_{x}" for x in batch)})
+            for x in batch:
+                levels = (((body.get("data") or {}).get(f"NSE_{x}") or {}).get("market_depth") or {}).get(f"NSE_{x}", {}).get("depth") or []
+                if not levels:
+                    continue
+                bid, ask = num(levels[0]["buy"]["price"]), num(levels[0]["sell"]["price"])
+                if bid > 0 and ask > 0:
+                    out[x] = {"bid": bid, "ask": ask, "bid_qty": int(num(levels[0]["buy"]["quantity"])),
+                              "ask_qty": int(num(levels[0]["sell"]["quantity"]))}
+        return out
 
     def history(self, ids: list[int], interval: str, start: datetime, end: datetime, index: bool = False) -> list[tuple]:
         if interval not in RANGE_DAYS:

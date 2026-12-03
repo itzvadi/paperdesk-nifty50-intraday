@@ -109,6 +109,9 @@ class Collector:
         self.ticks, self.last_tick, self.connected = 0, None, False
         self.last_flush = datetime.min.replace(tzinfo=IST)
         self.names_by_id: dict[int, str] = {}
+        self.book: dict[str, tuple[float, float, datetime]] = {}  # symbol -> (bid, ask, fetched at)
+        self.book_ttl, self.book_every = 10, 2.0
+        self.last_book = datetime.min.replace(tzinfo=IST)
         self.heartbeat = desk.dir / "collector.json"
         self.logfile = desk.dir / "collector.log"
 
@@ -152,12 +155,49 @@ class Collector:
         symbol, q = got
         token = q["token"]
         cum = q.get("volume") or 0
+        self._apply_book(symbol, q)
         if not q.get("vwap"):
             q["vwap"] = round(self.vwap.add(token, q["last"], cum), 2)
         self.pending += self.bars.add(token, datetime.fromisoformat(q["ts"]), q["last"], cum)
         self.dirty[symbol] = q
         self.ticks += 1
         self.last_tick = received
+
+    # ------------------------------------------------------------ order book
+
+    def _apply_book(self, symbol: str, q: dict) -> None:
+        """Real bid and ask for tracked names while fresh; otherwise the last price stands in and entries are refused."""
+        b = self.book.get(symbol)
+        if b and (self.now() - b[2]).total_seconds() <= self.book_ttl:
+            q["bid"], q["ask"], q["book"] = b[0], b[1], "real"
+        else:
+            q["bid"] = q["ask"] = q["last"]
+            q["book"] = "last"
+
+    def _tracked(self) -> dict[str, int]:
+        """Watchlist names and open positions: the only ones that can be entered or exited soon."""
+        ids = {v: k for k, v in self.names_by_id.items()}
+        symbols = {leg["symbol"] for p in self.desk._open_rows() for leg in json.loads(p["legs"])}
+        wl = self.desk.watchlist()
+        symbols |= {f"NSE:{x['symbol']}" for x in (wl or {}).get("list", [])}
+        return {s: ids[s.split(":")[1]] for s in symbols if s.split(":")[1] in ids}
+
+    async def _refresh_book(self) -> None:
+        if (self.now() - self.last_book).total_seconds() < self.book_every:
+            return
+        self.last_book = self.now()
+        tracked = self._tracked()
+        if not tracked:
+            return
+        try:
+            got = await asyncio.to_thread(self.client.depth, list(tracked.values()))
+        except (ValueError, OSError, TokenError) as e:
+            self.log(f"order book fetch failed: {type(e).__name__}")
+            return
+        for symbol, i in tracked.items():
+            b = got.get(i)
+            if b and b["bid"] <= b["ask"]:
+                self.book[symbol] = (b["bid"], b["ask"], self.now())
 
     # ------------------------------------------------------------ gaps
 
@@ -193,6 +233,7 @@ class Collector:
                     self._on_message(raw)
                 except asyncio.TimeoutError:
                     pass
+                await self._refresh_book()
                 self._flush()
 
     async def run(self) -> int:

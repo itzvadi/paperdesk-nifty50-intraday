@@ -360,6 +360,9 @@ class Desk:
             raise Reject(f"{d.symbol} is not in the allowed equity list")
         self._gate([d.symbol])
         rules, q = self.cfg["equity"], self._quote(d.symbol)
+        if self.cfg.get("data", {}).get("source") == "indmoney" and q.get("book") != "real":
+            raise Reject(f"no real order book for {d.symbol}: the feed has no bid/ask, and the collector only fetches it for "
+                         "watchlist names and open positions")
         value = self._traded_value_cr(q)
         if value < rules["min_traded_value_cr"]:
             raise Reject(f"traded value {value:.0f} cr today is below {rules['min_traded_value_cr']} cr")

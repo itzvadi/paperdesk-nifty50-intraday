@@ -18,10 +18,13 @@ Message (recorded):
 | `data.open/high/low` | day's open, high, low so far | `high`, `low` (open unused) |
 | `data.prev_close` | previous session close | `prev_close` |
 | `data.volume` | cumulative day volume; 0 for the index | `volume` |
-| (none) | **no bid, no ask, no depth, no average price** | `bid = ask = last` (user decision 2026-12-03); `vwap` computed by the collector from volume changes |
+| (none) | **no bid, no ask, no depth, no average price** | `bid = ask = last` unless the REST book is fresh (see below); `vwap` computed by the collector from volume changes |
 
-Consequences: the spread filter always passes; fills are the last price plus the configured 0.02% slippage; a real depth
-check from REST at ticket time is a follow-up. VWAP starts from the collector's first tick, so a late start under-weights the
+Fix (2026-12-03): the collector polls the real order book from REST `GET /market/quotes/mkt` every 2 s for watchlist names and
+open positions only, and uses its best bid and ask (quote field `book: "real"`). Any other name, or a book older than 10 s, gets
+bid = ask = last (`book: "last"`): exits still work on it, but the engine refuses new entries without a real book.
+Response shape: `data[NSE_<id>].market_depth[NSE_<id>].depth[0].buy.price` and `.sell.price`, strings like "1,161.50".
+Quote APIs: 5 requests a second, up to 1000 instruments a call. VWAP starts from the collector's first tick, so a late start under-weights the
 morning.
 
 Rates (recorded, 108 s window): stocks about 125 ticks a minute each, NIFTY 50 about 600 a minute. NIFTY does stream.
