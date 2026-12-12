@@ -1,0 +1,167 @@
+{
+ "C1 last half hour": {
+  "0.05%": {
+   "trades": 1663,
+   "days": 559,
+   "avg_pct": -0.163,
+   "t": -14.33,
+   "win_pct": 30,
+   "profit_factor": 0.33,
+   "by_year": {
+    "2024": -0.242,
+    "2025": -0.15,
+    "2026": -0.149
+   },
+   "holdout_avg_pct": -0.148
+  },
+  "0.10%": {
+   "trades": 1663,
+   "days": 559,
+   "avg_pct": -0.263,
+   "t": -23.12,
+   "win_pct": 20,
+   "profit_factor": 0.17,
+   "by_year": {
+    "2024": -0.342,
+    "2025": -0.25,
+    "2026": -0.249
+   },
+   "holdout_avg_pct": -0.248
+  },
+  "gross (no slippage)": {
+   "trades": 1663,
+   "days": 559,
+   "avg_pct": -0.063,
+   "t": -5.54,
+   "win_pct": 43,
+   "profit_factor": 0.65,
+   "by_year": {
+    "2024": -0.142,
+    "2025": -0.05,
+    "2026": -0.049
+   },
+   "holdout_avg_pct": -0.048
+  },
+  "gate": {
+   "checks": {
+    "500 trades": true,
+    "+0.10% a trade": false,
+    "t >= 2": false,
+    "every year positive": false,
+    "last 6 months positive": false,
+    "positive at 0.10% slippage": false
+   },
+   "pass": false
+  }
+ },
+ "C2 midday strength": {
+  "0.05%": {
+   "trades": 1500,
+   "days": 551,
+   "avg_pct": -0.091,
+   "t": -3.12,
+   "win_pct": 41,
+   "profit_factor": 0.81,
+   "by_year": {
+    "2024": -0.175,
+    "2025": -0.081,
+    "2026": -0.07
+   },
+   "holdout_avg_pct": -0.085
+  },
+  "0.10%": {
+   "trades": 1500,
+   "days": 551,
+   "avg_pct": -0.191,
+   "t": -6.56,
+   "win_pct": 38,
+   "profit_factor": 0.64,
+   "by_year": {
+    "2024": -0.275,
+    "2025": -0.181,
+    "2026": -0.17
+   },
+   "holdout_avg_pct": -0.184
+  },
+  "gross (no slippage)": {
+   "trades": 1500,
+   "days": 551,
+   "avg_pct": 0.009,
+   "t": 0.32,
+   "win_pct": 45,
+   "profit_factor": 1.02,
+   "by_year": {
+    "2024": -0.075,
+    "2025": 0.019,
+    "2026": 0.03
+   },
+   "holdout_avg_pct": 0.015
+  },
+  "gate": {
+   "checks": {
+    "500 trades": true,
+    "+0.10% a trade": false,
+    "t >= 2": false,
+    "every year positive": false,
+    "last 6 months positive": false,
+    "positive at 0.10% slippage": false
+   },
+   "pass": false
+  }
+ },
+ "C3 midday reversal": {
+  "0.05%": {
+   "trades": 1500,
+   "days": 551,
+   "avg_pct": -0.167,
+   "t": -6.03,
+   "win_pct": 39,
+   "profit_factor": 0.66,
+   "by_year": {
+    "2024": -0.121,
+    "2025": -0.196,
+    "2026": -0.156
+   },
+   "holdout_avg_pct": -0.191
+  },
+  "0.10%": {
+   "trades": 1500,
+   "days": 551,
+   "avg_pct": -0.267,
+   "t": -9.54,
+   "win_pct": 35,
+   "profit_factor": 0.52,
+   "by_year": {
+    "2024": -0.221,
+    "2025": -0.296,
+    "2026": -0.256
+   },
+   "holdout_avg_pct": -0.291
+  },
+  "gross (no slippage)": {
+   "trades": 1500,
+   "days": 551,
+   "avg_pct": -0.067,
+   "t": -2.52,
+   "win_pct": 43,
+   "profit_factor": 0.85,
+   "by_year": {
+    "2024": -0.022,
+    "2025": -0.096,
+    "2026": -0.056
+   },
+   "holdout_avg_pct": -0.091
+  },
+  "gate": {
+   "checks": {
+    "500 trades": true,
+    "+0.10% a trade": false,
+    "t >= 2": false,
+    "every year positive": false,
+    "last 6 months positive": false,
+    "positive at 0.10% slippage": false
+   },
+   "pass": false
+  }
+ }
+}
