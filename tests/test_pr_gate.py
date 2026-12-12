@@ -8,7 +8,7 @@ import pr_gate as g  # noqa: E402
 
 
 def test_pr_commands_are_recognised():
-    for cmd in ("gh pr create --fill", "git push -u origin x && gh pr create -t a -b b", "gh  pr   new"):
+    for cmd in ("gh -R me/repo pr create", "gh pr create --fill", "git push -u origin x && gh pr create -t a -b b", "gh  pr   new"):
         assert g.opens_pr(cmd), cmd
     for cmd in ("gh pr view 3", "gh pr list", "git log"):
         assert not g.opens_pr(cmd), cmd

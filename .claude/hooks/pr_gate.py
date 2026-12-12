@@ -11,7 +11,7 @@ from pathlib import Path
 
 
 def opens_pr(command: str) -> bool:
-    return bool(re.search(r"\bgh\s+pr\s+(create|new)\b", command))
+    return bool(re.search(r"\bgh\b[^\n;&|]*?\bpr\s+(create|new)\b", command))
 
 
 def problem(command: str, reviews: Path, head: str) -> str | None:
