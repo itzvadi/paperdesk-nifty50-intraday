@@ -11,3 +11,5 @@ Paper only. There is no real-order code and none may be added without the user's
 - Claude never places, modifies or cancels a real order or GTT, even with the user's approval; the user places orders in Kite.
 - Before deciding, read `journal/playbook.md` and the lessons in `paperdesk state`.
 - Code changes: tests first (`.venv/bin/pytest -q`, `.venv/bin/ruff check .`).
+- Pull requests: run `python3 ops/pr_review.py` (Gemini review of the diff), act on the findings, then `gh pr create`.
+  A hook blocks the PR if the current commit has no review.

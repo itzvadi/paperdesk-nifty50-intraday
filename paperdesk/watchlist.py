@@ -34,6 +34,10 @@ def _opening(bars: list[dict]) -> dict | None:
     return next((b for b in bars if b["ts"][11:16] == OPENING), None)
 
 
+def spread_pct(quote: dict) -> float:
+    return (quote["ask"] - quote["bid"]) / ((quote["ask"] + quote["bid"]) / 2) * 100
+
+
 def assess(symbol: str, bars: list[dict], nifty: list[dict], quote: dict | None, today: date) -> dict:
     """One stock's numbers and every reason it fails."""
     out = {"symbol": symbol, "rvol": 0.0, "side": None, "passes": False, "why_not": []}
@@ -56,10 +60,12 @@ def assess(symbol: str, bars: list[dict], nifty: list[dict], quote: dict | None,
         why.append(f"ATR {out['atr_pct']}% is too quiet")
     if out["value_cr"] < RULES["min_value_cr"]:
         why.append(f"traded value {out['value_cr']} cr is too small")
-    if not quote or quote["bid"] <= 0 or quote["ask"] <= 0:
+    if quote and quote.get("book") == "last":
+        out["spread_pct"] = None  # no order book yet (bid = ask = last): the engine checks the spread at entry
+    elif not quote or quote["bid"] <= 0 or quote["ask"] <= 0:
         why.append("spread unknown: no bid/ask")
     else:
-        out["spread_pct"] = round((quote["ask"] - quote["bid"]) / ((quote["ask"] + quote["bid"]) / 2) * 100, 3)
+        out["spread_pct"] = round(spread_pct(quote), 3)
         if out["spread_pct"] > RULES["max_spread_pct"]:
             why.append(f"spread {out['spread_pct']}% is too wide")
     up, down = now["close"] > now["open"], now["close"] < now["open"]

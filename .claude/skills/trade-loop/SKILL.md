@@ -1,6 +1,6 @@
 ---
 name: trade-loop
-description: One paper-trading cycle (Nifty 50 equity intraday only) - refresh quotes, apply exits, review closed trades, decide, submit. Use for /trade-loop, "start paper trading", or each /loop tick.
+description: One paper-trading cycle (Nifty 50 + Next 50 equity intraday only) - refresh quotes, apply exits, review closed trades, decide, submit. Use for /trade-loop, "start paper trading", or each /loop tick.
 ---
 
 # One paper-trading cycle
@@ -52,7 +52,7 @@ nothing more: run this cycle and let `mark` decide exits. The collector also mar
 ```json
 {"cycle_id": "20261202-1005", "market_view": "index trend, levels, VIX, what you expect and why",
  "levels": [{"price": 25850, "label": "15m close below: market turning down"}],
- "equity": "HOLD BSE ...; screened 50, no other setup because ...",
+ "equity": "HOLD BSE ...; screened the list, no other setup because ...",
  "decisions": [
   {"action": "open", "structure": "EQ", "symbol": "NSE:INFY", "side": "SELL", "stop": 1180, "target": 1140,
    "setup": "orb15", "rationale": "...", "invalidation": "...", "lessons_applied": ["L3: ..."]},

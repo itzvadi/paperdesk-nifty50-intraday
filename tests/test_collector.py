@@ -1,7 +1,9 @@
 import asyncio
 import json
+import threading
 from datetime import datetime, time, timedelta
 from pathlib import Path
+from time import monotonic
 
 import pytest
 
@@ -48,6 +50,7 @@ class FakeWS:
         if not self.script:
             raise ConnectionError("drop")
         kind, arg = self.script.pop(0)
+        await asyncio.sleep(0.003)  # a real socket yields to the loop, so background work gets to run
         if kind == "tick":
             self.clock.now += timedelta(seconds=1)
             return arg
@@ -73,6 +76,8 @@ class FakeConnect:
 
         class Ctx:
             async def __aenter__(s):
+                if script and script[0][0] == "refuse":
+                    raise ConnectionError("refused")
                 if script and script[0][0] == "auth":
                     script.pop(0)
                     raise AuthFailure
@@ -172,14 +177,14 @@ def test_vwap_seed_uses_typical_price():
 
 # ---------------------------------------------------------------- collector
 
-def test_one_subscribe_message_for_fifty_names_and_the_index(rig):
+def test_one_subscribe_message_for_every_universe_name_and_the_index(rig):
     desk, clock, build, infy = rig
     c, conn, calls, _ = build([[("end", None)]])
     assert run(c) == 0
     assert len(conn.sent) == 1
     sub = conn.sent[0]
     assert sub["action"] == "subscribe" and sub["mode"] == "quote"
-    assert len(sub["instruments"]) == 51 and "NIDX:40000001" in sub["instruments"]
+    assert len(sub["instruments"]) == len(desk.cfg["universe"]["equities"]) + 1 and "NIDX:40000001" in sub["instruments"]
     assert calls == [False]
 
 
@@ -402,3 +407,232 @@ def test_crossed_book_is_ignored(rig):
     c.client.book = {infy: {"bid": 1001.0, "ask": 1000.0, "bid_qty": 1, "ask_qty": 1}}
     run(c)
     assert quote_of(desk, "NSE:INFY")["book"] == "last"
+
+
+# ---------------------------------------------------------------- VWAP after joining late
+
+def day_bar(token, hh, mm, price, volume):
+    return (token, "1minute", T0.replace(hour=hh, minute=mm).isoformat(), price, price + 3, price - 3, price, volume)
+
+
+def test_joining_after_the_open_seeds_vwap_from_the_days_candles(rig):
+    desk, clock, build, infy = rig
+    c, *_ = build([[("tick", tick(infy, 1000))] * 40 + [("end", None)]], history=[day_bar(infy, 10, 0, 909, 100)])
+    run(c)
+    assert quote_of(desk, "NSE:INFY")["vwap"] == 909
+    ids, interval, start, _ = c.client.calls[0]
+    assert interval == "1minute" and (start.hour, start.minute) == (9, 15)
+    assert sorted(i for call in c.client.calls for i in call[0]) == sorted(i for i in c.names_by_id if i != indmoney.INDEX_ID)
+
+
+def test_reconnect_reseeds_vwap_without_counting_twice(rig):
+    desk, clock, build, infy = rig
+    ticks = [("tick", tick(infy, 1000))] * 40
+    c, *_ = build([ticks, ticks + [("end", None)]], history=[day_bar(infy, 10, 0, 909, 100), day_bar(infy, 10, 1, 1009, 100)])
+    run(c)
+    assert c.vwap.v[infy] == 200 and quote_of(desk, "NSE:INFY")["vwap"] == 959
+
+
+def test_no_vwap_seed_before_the_first_minute_has_closed(rig):
+    desk, clock, build, infy = rig
+    clock.now = T0.replace(hour=9, minute=0)
+    c, *_ = build([[("tick", tick(infy, 1000))] * 5 + [("end", None)]])
+    run(c)
+    assert not c.client.calls
+
+
+def test_a_failed_vwap_seed_is_logged_and_ticks_continue(rig):
+    desk, clock, build, infy = rig
+    c, *_ = build([[("tick", tick(infy, 1000))] * 5 + [("end", None)]])
+
+    def boom(*a, **k):
+        raise OSError("down")
+    c.client.history = boom
+    assert run(c) == 0 and c.ticks == 5
+    assert "vwap seed failed" in (desk.dir / "collector.log").read_text()
+
+
+# ---------------------------------------------------------------- reconnect and slow-REST safety
+
+def test_a_hung_vwap_request_does_not_hold_up_stop_exits(rig):
+    desk, clock, build, infy = rig
+    seed(desk, clock, infy)
+    assert desk.submit({"cycle_id": "c1", "market_view": "v", "decisions": [trade()]})[0]["status"] == "filled"
+    c, *_ = build([[("tick", tick(infy, 985, 984.9, 985.0))] * 3 + [("end", None)]])
+    release, seen = threading.Event(), []
+
+    def hang(*a, **k):
+        release.wait(2)
+        return []
+
+    def note(raw):
+        Collector._on_message(c, raw)
+        seen.append(release.is_set())
+        if len(seen) == 3:
+            release.set()
+    c.client.history, c._on_message = hang, note
+    started = monotonic()
+    run(c)
+    assert seen == [False, False, False] and monotonic() - started < 1.5
+    assert desk.db.execute("SELECT exit_reason FROM positions").fetchone()[0] == "stop"
+
+
+def test_a_failed_vwap_batch_is_tried_again(rig):
+    desk, clock, build, infy = rig
+    c, *_ = build([[("tick", tick(infy, 1000))] * 60 + [("end", None)]], history=[day_bar(infy, 10, 0, 909, 100)])
+    good, failed = c.client.history, []
+
+    def once(ids, *a, **k):
+        if infy in ids and not failed:
+            failed.append(1)
+            raise OSError("down")
+        return good(ids, *a, **k)
+    c.client.history = once
+    run(c)
+    assert failed and c.vwap.v[infy] == 100
+
+
+def test_the_half_built_candle_from_before_a_gap_does_not_replace_the_backfilled_one(rig):
+    desk, clock, build, infy = rig
+    seed(desk, clock, infy)
+    desk.submit({"cycle_id": "c1", "market_view": "v", "decisions": [trade()]})
+    minute = T0.replace(second=0).isoformat()
+    full = (infy, "1minute", minute, 1000, 1001, 995, 996, 500)  # what really happened in that minute
+    c, *_ = build([[("tick", tick(infy, 1000))],
+                   [("silence", 900), ("tick", tick(infy, 1000)), ("silence", 60), ("tick", tick(infy, 1000)), ("end", None)]],
+                  history=[full])
+    run(c)
+    low = desk.db.execute("SELECT low FROM candles WHERE token=? AND interval='1minute' AND ts=?", (infy, minute)).fetchone()[0]
+    assert low == 995
+
+
+def test_a_rejected_token_during_backfill_is_regenerated_not_fatal(rig):
+    desk, clock, build, infy = rig
+    seed(desk, clock, infy)
+    desk.submit({"cycle_id": "c1", "market_view": "v", "decisions": [trade()]})
+    c, conn, calls, _ = build([[("tick", tick(infy, 1000))], [("end", None)], [("end", None)]])
+    good, failed = c.client.history, []
+
+    def history(ids, interval, start, end, index=False):
+        if start.strftime("%H:%M") != "09:15" and c.connected and not failed:
+            failed.append(1)
+            raise TokenError("rejected")
+        return good(ids, interval, start, end)
+    c.client.history = history
+    assert run(c) == 0 and calls == [False, True]
+
+
+def test_a_drop_while_subscribing_is_a_reconnect_not_a_crash():
+    import websockets
+
+    class Dead:
+        async def send(self, data):
+            raise websockets.ConnectionClosedError(None, None)
+    ctx = collector.connector()("t")
+    ctx.ws = Dead()
+    with pytest.raises(ConnectionError):
+        asyncio.run(ctx.send("x"))
+
+
+# ---------------------------------------------------------------- exits must not wait on REST or the feed
+
+def open_position(desk, clock, infy):
+    seed(desk, clock, infy)
+    assert desk.submit({"cycle_id": "c1", "market_view": "v", "decisions": [trade()]})[0]["status"] == "filled"
+
+
+def position(desk):
+    return tuple(desk.db.execute("SELECT status, exit_reason FROM positions").fetchone())
+
+
+def test_a_hung_order_book_request_does_not_hold_up_stop_exits(rig):
+    desk, clock, build, infy = rig
+    open_position(desk, clock, infy)
+    c, *_ = build([[("tick", tick(infy, 985, 984.9, 985.0))] * 3 + [("end", None)]])
+    release, seen = threading.Event(), []
+
+    def hang(ids):
+        release.wait(2)
+        return {}
+
+    def note(raw):
+        Collector._on_message(c, raw)
+        seen.append(release.is_set())
+        if len(seen) == 3:
+            release.set()
+    c.client.depth, c._on_message = hang, note
+    started = monotonic()
+    run(c)
+    assert seen == [False, False, False] and monotonic() - started < 1.5
+    assert position(desk) == ("closed", "stop")
+
+
+def test_the_token_can_be_regenerated_again_after_a_healthy_spell(rig):
+    desk, clock, build, infy = rig
+    c, conn, calls, _ = build([[("auth", None)],
+                               [("tick", tick(infy, 1000)), ("silence", 900), ("auth", None)],
+                               [("end", None)]])
+    assert run(c) == 0 and calls == [False, True, True]
+
+
+def test_stops_still_apply_when_the_feed_cannot_reconnect(rig):
+    desk, clock, build, infy = rig
+    open_position(desk, clock, infy)
+    bar = (infy, "1minute", (T0 + timedelta(minutes=1)).isoformat(), 998, 999, 985, 995, 100)  # low 985 < stop 990
+    c, conn, *_ = build([[("refuse", None)]] * 3 + [[("end", None)]], history=[bar])
+    seen = []
+    inner = c.sleep
+
+    async def sleep(s):
+        seen.append(position(desk)[0])
+        await inner(s)
+    c.sleep = sleep
+    run(c)
+    assert seen[0] == "closed" and position(desk) == ("closed", "stop")
+
+
+def test_square_off_happens_during_an_outage_from_fresh_history(rig):
+    desk, clock, build, infy = rig
+    open_position(desk, clock, infy)
+    clock.now = T0.replace(hour=15, minute=15, second=30)
+    bar = (infy, "1minute", T0.replace(hour=15, minute=15).isoformat(), 1001, 1002, 1000, 1001, 100)
+    c, *_ = build([[("refuse", None)]] * 2 + [[("end", None)]], history=[bar])
+    run(c)
+    status, reason = position(desk)
+    assert status == "closed" and reason != "square_off_missed"
+
+
+def test_giving_up_on_the_token_still_applies_stops_first(rig):
+    desk, clock, build, infy = rig
+    open_position(desk, clock, infy)
+    bar = (infy, "1minute", (T0 + timedelta(minutes=1)).isoformat(), 998, 999, 985, 995, 100)
+    c, *_ = build([[("auth", None)], [("auth", None)]], history=[bar])
+    assert run(c) == 2
+    assert position(desk) == ("closed", "stop")
+
+
+def test_a_healthy_spell_that_ends_in_a_plain_drop_also_earns_a_new_token(rig):
+    desk, clock, build, infy = rig
+    c, conn, calls, _ = build([[("auth", None)], [("tick", tick(infy, 1000)), ("silence", 900)], [("auth", None)],
+                               [("end", None)]])
+    assert run(c) == 0 and calls == [False, True, True]
+
+
+def test_backoff_starts_over_after_a_healthy_spell(rig):
+    desk, clock, build, infy = rig
+    short = [("tick", tick(infy, 1000))]
+    c, conn, calls, sleeps = build([short, short, short, short + [("silence", 900)], [("end", None)]])
+    run(c)
+    assert sleeps == [1, 2, 4, 1]
+
+
+def test_an_unexpected_rest_error_is_logged_and_the_collector_keeps_running(rig):
+    desk, clock, build, infy = rig
+    open_position(desk, clock, infy)
+    c, *_ = build([[("tick", tick(infy, 1000))] * 5, [("tick", tick(infy, 985, 984.9, 985.0))] * 3 + [("end", None)]])
+
+    def boom(*a, **k):
+        raise AttributeError("not json")
+    c.client.depth, c.client.history = boom, boom
+    assert run(c) == 0 and position(desk) == ("closed", "stop")
+    assert "AttributeError" in (desk.dir / "collector.log").read_text()

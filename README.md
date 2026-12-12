@@ -1,6 +1,17 @@
-# paperdesk: Nifty 50 intraday paper-trading desk, driven by Claude
+# paperdesk: Nifty 50 + Next 50 intraday paper-trading desk, driven by Claude
 
-A paper-only trading desk for **Indian cash-equity intraday (MIS) trades on the Nifty 50**. Claude Code reads
+## Goal (set 2026-12-12)
+
+Make the intraday setup work, follow it closely, and test it with paper trading until it is good enough for real money.
+
+**Status on 2026-12-12: not met.** No setup has passed replay.
+
+- **Daily:** paper trade with the Mac plugged in and the lid open, then run the end-of-day review.
+- **Fridays:** review the week's results after costs, and any missed or late exits.
+- **New ideas:** one at a time, with the pass mark written before any result (`research/prereg-*.md`).
+- **Real money:** only after the gate in `docs/stock-selection.md` is met. The gate is not loosened to reach the goal.
+
+A paper-only trading desk for **Indian cash-equity intraday (MIS) trades on the Nifty 50 and Next 50**. Claude Code reads
 market data from the Zerodha Kite connector, proposes trades as JSON, and a deterministic engine sizes them,
 applies risk limits, simulates fills with real Zerodha charges, and records every decision and lesson.
 
@@ -115,7 +126,7 @@ Every command is `.venv/bin/paperdesk <command>` and prints JSON unless noted.
 Opening-range breakout on a relative-volume watchlist. It is the only setup the engine accepts, so results stay
 comparable.
 
-- **Universe:** Nifty 50 (see `config.toml`).
+- **Universe:** Nifty 50 and Next 50 (see `config.toml`).
 - **Watchlist (09:31):** relative volume of the first 15 minutes at least 1.5x its 14-session average, ATR(14) at
   least 1.2% of price, stop distance 0.3% to 1.0%, bid/ask spread at most 0.05%, traded value at least Rs 15 crore.
   Keep the top six. Frozen after 09:31; one refresh allowed after 10:30.
@@ -181,16 +192,16 @@ rejected. Futures, options and spreads are rejected by the schema.
 `paperdesk/replay.py` over stored 15-minute candles with point-in-time watchlists, real Zerodha charges and
 slippage. Examples: `research/run_replay.py` (the strategy), `run_ideas.py`, `run_gaps.py` (gap-and-go / gap-fade,
 no edge), `run_capital.py` (Rs 30,000 sizing), `run_next50.py` (the next tier of stocks: more trade days but a weaker
-edge, so the live universe stays the Nifty 50). They read the desk database, so load history first
+edge; the desk has nevertheless traded both since 2026-12-11). They read the desk database, so load history first
 (`load-history`).
 
 ## Project layout
 ```
 paperdesk/        engine, models, costs, watchlist, replay, feed, watcher, dashboard, CLI
 .claude/          settings (permissions, hook), hook script, skills: trade-loop and eod
-config.toml       limits and the Nifty 50 universe
+config.toml       limits and the universe
 docs/             architecture and stock-selection rules with evidence
-journal/          playbook (process rules) and live-data watch notes
+journal/          playbook (process rules) and the paper clock
 research/         replay scripts and results
 tests/            pytest suite
 decisions/        daily decision files (git-ignored apart from a placeholder)

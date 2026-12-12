@@ -1,6 +1,6 @@
 # INDmoney feed facts (recorded 2026-12-03, 09:15 IST)
 
-Sources: a 10-minute live recording (`research/indmoney-ws-2026-12-03.jsonl`, probe `research/indmoney_probe.py`) and the
+Sources: a 10-minute live recording (30 lines kept in `tests/fixtures/indmoney_ws_sample.jsonl`) and the
 public API docs (api-docs.indstocks.com). Everything below marked "recorded" was seen live.
 
 ## WebSocket `wss://ws-prices.indstocks.com/api/v1/ws/prices`, mode `quote`

@@ -184,3 +184,18 @@ def test_orb15_does_not_chase_a_break_that_has_run_away(orb, clock):
     # range high 1004, risk 8: more than a quarter of that (2) beyond the level is chasing
     assert "chasing" in go(orb, clock, bid=1006.4, ask=1006.5, cycle="a")["reasons"][0]
     assert go(orb, clock, cycle="b")["status"] == "filled"
+
+
+def test_a_placeholder_book_is_not_counted_as_a_checked_spread():
+    """The collector sets bid = ask = last for untracked names: that is no spread at all, not a zero spread."""
+    r = w.assess("INFY", history(), NIFTY, {"bid": 1003, "ask": 1003, "book": "last"}, TODAY)
+    assert r["passes"] and r["spread_pct"] is None
+    assert w.assess("INFY", history(), NIFTY, {**TIGHT, "book": "real"}, TODAY)["spread_pct"] == pytest.approx(0.02, abs=0.001)
+
+
+def test_orb15_entry_applies_the_list_spread_limit_to_the_real_book(orb, clock):
+    store(orb, clock)
+    orb.build_watchlist()
+    # 0.08% wide: inside the engine's general 0.10% limit, outside the watchlist's 0.05%
+    r = go(orb, clock, bid=1004.0, ask=1004.8)
+    assert r["status"] == "rejected" and "spread" in r["reasons"][0]

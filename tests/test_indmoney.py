@@ -131,3 +131,23 @@ def test_depth_batches_large_requests():
 def test_depth_403_raises_token_error():
     with pytest.raises(TokenError):
         client(FakeGet(lambda p, q: (403, "no"))).depth([1])
+
+
+def test_requests_from_two_threads_are_spaced_one_after_another():
+    import threading
+    import time
+
+    inside, overlaps = [], []
+
+    def sleep(_):
+        overlaps.append(bool(inside))
+        inside.append(1)
+        time.sleep(0.02)
+        inside.pop()
+    c = indmoney.Client(lambda: "t", get=lambda path, params: (200, {}), sleep=sleep)
+    threads = [threading.Thread(target=c._call, args=("/x", {})) for _ in range(3)]
+    for t in threads:
+        t.start()
+    for t in threads:
+        t.join()
+    assert overlaps == [False, False, False]

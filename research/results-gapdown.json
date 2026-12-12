@@ -1,0 +1,179 @@
+{
+ "0.05%": {
+  "gate variant: 09:30, top 3": {
+   "trades": 613,
+   "days": 312,
+   "avg_pct": -0.149,
+   "t": -1.73,
+   "win_pct": 44,
+   "profit_factor": 0.79,
+   "by_year": {
+    "2024": -0.036,
+    "2025": -0.296,
+    "2026": -0.079
+   },
+   "holdout_avg_pct": -0.07
+  },
+  "info: 09:15 open, top 3": {
+   "trades": 613,
+   "days": 312,
+   "avg_pct": -0.154,
+   "t": -2.13,
+   "win_pct": 45,
+   "profit_factor": 0.83,
+   "by_year": {
+    "2024": 0.142,
+    "2025": -0.232,
+    "2026": -0.179
+   },
+   "holdout_avg_pct": -0.196
+  },
+  "info: 09:30, all signals": {
+   "trades": 1436,
+   "days": 312,
+   "avg_pct": -0.067,
+   "t": -1.91,
+   "win_pct": 48,
+   "profit_factor": 0.9,
+   "by_year": {
+    "2024": -0.14,
+    "2025": -0.172,
+    "2026": 0.009
+   },
+   "holdout_avg_pct": 0.049
+  },
+  "info: 09:30, top 3, 1% stop": {
+   "trades": 613,
+   "days": 312,
+   "avg_pct": -0.116,
+   "t": -1.36,
+   "win_pct": 37,
+   "profit_factor": 0.81,
+   "by_year": {
+    "2024": -0.087,
+    "2025": -0.261,
+    "2026": -0.026
+   },
+   "holdout_avg_pct": 0.008
+  },
+  "info: daily open to close, 2013 on": {
+   "trades": 8381,
+   "days": 1905,
+   "avg_pct": 0.197,
+   "t": 4.73,
+   "win_pct": 54,
+   "profit_factor": 1.22,
+   "by_year": {
+    "2013": 0.371,
+    "2014": 0.278,
+    "2015": -0.038,
+    "2016": 0.355,
+    "2017": 0.33,
+    "2018": 0.64,
+    "2019": 0.378,
+    "2020": 0.191,
+    "2021": -0.062,
+    "2022": -0.059,
+    "2023": 0.203,
+    "2024": 0.15,
+    "2025": 0.47,
+    "2026": -0.007
+   },
+   "holdout_avg_pct": 0.155
+  }
+ },
+ "0.10%": {
+  "gate variant: 09:30, top 3": {
+   "trades": 613,
+   "days": 312,
+   "avg_pct": -0.249,
+   "t": -2.98,
+   "win_pct": 42,
+   "profit_factor": 0.67,
+   "by_year": {
+    "2024": -0.136,
+    "2025": -0.396,
+    "2026": -0.179
+   },
+   "holdout_avg_pct": -0.169
+  },
+  "info: 09:15 open, top 3": {
+   "trades": 613,
+   "days": 312,
+   "avg_pct": -0.254,
+   "t": -3.1,
+   "win_pct": 44,
+   "profit_factor": 0.74,
+   "by_year": {
+    "2024": 0.042,
+    "2025": -0.332,
+    "2026": -0.278
+   },
+   "holdout_avg_pct": -0.296
+  },
+  "info: 09:30, all signals": {
+   "trades": 1436,
+   "days": 312,
+   "avg_pct": -0.167,
+   "t": -3.23,
+   "win_pct": 46,
+   "profit_factor": 0.76,
+   "by_year": {
+    "2024": -0.24,
+    "2025": -0.272,
+    "2026": -0.091
+   },
+   "holdout_avg_pct": -0.051
+  },
+  "info: 09:30, top 3, 1% stop": {
+   "trades": 613,
+   "days": 312,
+   "avg_pct": -0.216,
+   "t": -2.92,
+   "win_pct": 36,
+   "profit_factor": 0.68,
+   "by_year": {
+    "2024": -0.187,
+    "2025": -0.36,
+    "2026": -0.126
+   },
+   "holdout_avg_pct": -0.092
+  },
+  "info: daily open to close, 2013 on": {
+   "trades": 8381,
+   "days": 1905,
+   "avg_pct": 0.097,
+   "t": 2.82,
+   "win_pct": 52,
+   "profit_factor": 1.1,
+   "by_year": {
+    "2013": 0.271,
+    "2014": 0.178,
+    "2015": -0.138,
+    "2016": 0.255,
+    "2017": 0.229,
+    "2018": 0.539,
+    "2019": 0.277,
+    "2020": 0.091,
+    "2021": -0.161,
+    "2022": -0.159,
+    "2023": 0.103,
+    "2024": 0.05,
+    "2025": 0.369,
+    "2026": -0.107
+   },
+   "holdout_avg_pct": 0.055
+  }
+ },
+ "gate": {
+  "checks": {
+   "500 trades": true,
+   "+0.10% a trade": false,
+   "t >= 2": false,
+   "every year positive": false,
+   "last 6 months positive": false,
+   "positive at 0.10% slippage": false
+  },
+  "pass": false
+ }
+}
