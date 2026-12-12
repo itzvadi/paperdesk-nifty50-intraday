@@ -14,5 +14,3 @@ description: End-of-day review of the equity intraday paper desk - results, mist
    and the average minutes from creation to decision. Read `collector.log` in the data directory for disconnects,
    regenerations and uptime, and say whether any exit was late because the feed was down.
 
-**Live-feed watch.** Check today's exits and watched levels for anything the 10-minute gap cost (see
-`journal/live-data-watch.md`); add a row only for a real case, then say how many rows there are so far.

@@ -15,6 +15,7 @@ from .engine import IST, NIFTY
 from .indmoney_auth import TokenError
 
 BACKOFF = (1, 2, 4, 8, 16, 30)
+SEED_TRIES, SEED_RETRY_SECONDS = 3, 5
 SUBSCRIBE_MODE = "quote"
 
 
@@ -106,7 +107,6 @@ class Collector:
         self.desk, self.client, self.token_fn, self.connect, self.now, self.until, self.sleep = (
             desk, client, token_fn, connect, now, until, sleep)
         self.bars, self.vwap = MinuteBars(), Vwap()
-        self.unseeded: list[int] = []  # names whose VWAP still needs the day's candles
         self.dirty: dict[str, dict] = {}
         self.pending: list[tuple] = []
         self.ticks, self.last_tick, self.connected = 0, None, False
@@ -215,27 +215,33 @@ class Collector:
             start = datetime.fromisoformat(last or p["opened_at"]) - timedelta(minutes=1)
             try:
                 self.desk.put_candles(self.client.history([token], "1minute", start, self.now()))
+            except TokenError:
+                raise AuthFailure from None
             except (ValueError, OSError) as e:
                 self.log(f"backfill failed: {type(e).__name__}")
         if rows:
             self.desk.mark()
 
     async def _seed_vwap(self) -> None:
-        """One batch per loop turn, so ticks and exits keep flowing while the whole universe is fetched."""
-        if not self.unseeded:
-            return
-        batch, self.unseeded = self.unseeded[:indmoney.BATCH], self.unseeded[indmoney.BATCH:]
-        n = self.now()
-        try:
-            rows = await asyncio.to_thread(self.client.history, batch, "1minute",
-                                           n.replace(hour=9, minute=15, second=0, microsecond=0), n)
-        except (ValueError, OSError, TokenError) as e:
-            self.log(f"vwap seed failed: {type(e).__name__}")
-            return
-        for token in batch:
-            mine = [r for r in rows if r[0] == token]
-            if mine:
-                self.vwap.seed(token, mine)
+        """Rebuild VWAP for every name. Runs beside the tick loop, so a slow request never delays a stop."""
+        ids = [i for i in self.names_by_id if i != indmoney.INDEX_ID]
+        queue = [(ids[i:i + indmoney.BATCH], 1) for i in range(0, len(ids), indmoney.BATCH)]
+        while queue:
+            batch, attempt = queue.pop(0)
+            n = self.now()
+            try:
+                rows = await asyncio.to_thread(self.client.history, batch, "1minute",
+                                               n.replace(hour=9, minute=15, second=0, microsecond=0), n)
+            except (ValueError, OSError, TokenError) as e:
+                self.log(f"vwap seed failed: {type(e).__name__} (attempt {attempt} of {SEED_TRIES})")
+                if attempt < SEED_TRIES:
+                    queue.append((batch, attempt + 1))
+                    await self.sleep(SEED_RETRY_SECONDS)
+                continue
+            for token in batch:
+                mine = [r for r in rows if r[0] == token]
+                if mine:
+                    self.vwap.seed(token, mine)
 
     # ------------------------------------------------------------ main loop
 
@@ -246,18 +252,24 @@ class Collector:
             self.connected = True
             self.log("connected" + (" (reconnect)" if reconnected else ""))
             if reconnected:
+                # Save what was built before the gap first, so the backfill overwrites it with whole candles.
+                self.desk.put_candles(self.pending + self.bars.flush())
+                self.pending, self.bars = [], MinuteBars()
                 self._backfill()
-            late = self.now().time() >= time(9, 16)
-            self.unseeded = [i for i in self.names_by_id if i != indmoney.INDEX_ID] if late else []
-            while self.now().time() < self.until:
-                try:
-                    raw = await asyncio.wait_for(ws.recv(), timeout=1.0)
-                    self._on_message(raw)
-                except asyncio.TimeoutError:
-                    pass
-                await self._refresh_book()
-                await self._seed_vwap()
-                self._flush()
+            seeding = asyncio.create_task(self._seed_vwap()) if self.now().time() >= time(9, 16) else None
+            try:
+                while self.now().time() < self.until:
+                    try:
+                        raw = await asyncio.wait_for(ws.recv(), timeout=1.0)
+                        self._on_message(raw)
+                    except asyncio.TimeoutError:
+                        pass
+                    await self._refresh_book()
+                    self._flush()
+                    await asyncio.sleep(0)  # let the seeding task run even when ticks are queued
+            finally:
+                if seeding:
+                    seeding.cancel()
 
     async def run(self) -> int:
         try:
@@ -318,16 +330,23 @@ def connector(url: str = "wss://ws-prices.indstocks.com/api/v1/ws/prices"):
             return self
 
         async def send(self, data):
-            await self.ws.send(data)
+            try:
+                await self.ws.send(data)
+            except websockets.ConnectionClosed as e:
+                raise self._closed(e) from None
 
         async def recv(self):
             try:
                 return await self.ws.recv()
             except websockets.ConnectionClosed as e:
-                reason = (e.rcvd.reason if e.rcvd else "") or ""
-                if e.rcvd and (e.rcvd.code in (1008, 4001, 4003) or any(w in reason.lower() for w in ("auth", "token", "unauthor"))):
-                    raise AuthFailure from None
-                raise ConnectionError("closed") from None
+                raise self._closed(e) from None
+
+        @staticmethod
+        def _closed(e) -> Exception:
+            reason = (e.rcvd.reason if e.rcvd else "") or ""
+            if e.rcvd and (e.rcvd.code in (1008, 4001, 4003) or any(w in reason.lower() for w in ("auth", "token", "unauthor"))):
+                return AuthFailure()
+            return ConnectionError("closed")
 
         async def __aexit__(self, *exc):
             if self.ws:

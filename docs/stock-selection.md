@@ -28,7 +28,7 @@ Not included yet: resting stop-entry orders filled from 1-minute candles (needs 
 
 ## Built 2026-12-01, and the first historical check
 `paperdesk/watchlist.py`, engine rules for `orb15`, `paperdesk watchlist` / `history-needed`, dashboard Watchlist tab,
-`python -m paperdesk.research`.
+a Yahoo script since removed (replaced by the replay below).
 
 Yahoo 5-minute bars, 2026-09-17 to 2026-12-01 (50 days), 40 trades: average -0.08R (standard error 0.19) with 0.03%
 slippage a side, -0.16R with 0.06%. Negative in both halves. Too few trades to accept or reject; no sign of an edge.
@@ -86,4 +86,4 @@ official constituents; VEDL excluded for a 21% overnight break). Same rules, sam
 | Nifty 50 | 152 | -0.12 | -0.25 | 53% |
 | Next names only | 50 | -0.19 | -0.32 | 22% |
 | Combined | 197 | -0.14 | -0.26 | 61% |
-Reading: adding the next tier gives a few more days with a list but a worse edge. Live desk stays Nifty 50 only (user decision 2026-12-02).
+Reading: adding the next tier gives a few more days with a list but a worse edge. Desk stayed Nifty 50 only (user, 2026-12-02) until the next tier was added at the user's request on 2026-12-11.

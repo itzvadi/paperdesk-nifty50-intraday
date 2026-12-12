@@ -1,0 +1,40 @@
+#!/usr/bin/env python3
+"""PreToolUse hook: refuse `gh pr create` until Gemini has reviewed the current commit (ops/pr_review.py).
+
+It proves a review ran, not that its findings were fixed.
+"""
+import json
+import re
+import subprocess
+import sys
+from pathlib import Path
+
+
+def opens_pr(command: str) -> bool:
+    return bool(re.search(r"\bgh\s+pr\s+(create|new)\b", command))
+
+
+def problem(command: str, reviews: Path, head: str) -> str | None:
+    if not opens_pr(command) or (reviews / f"{head}.md").exists():
+        return None
+    return (f"PR blocked: no Gemini review of commit {head[:7]}. Run `python3 ops/pr_review.py`, "
+            "read and act on the findings, then create the PR.")
+
+
+def git(*args: str) -> str:
+    return subprocess.run(["git", *args], capture_output=True, text=True, check=True).stdout.strip()
+
+
+def main() -> int:
+    command = json.load(sys.stdin).get("tool_input", {}).get("command", "")
+    if not opens_pr(command):
+        return 0
+    message = problem(command, Path(git("rev-parse", "--absolute-git-dir")) / "pr-review", git("rev-parse", "HEAD"))
+    if message:
+        print(message, file=sys.stderr)
+        return 2
+    return 0
+
+
+if __name__ == "__main__":
+    sys.exit(main())

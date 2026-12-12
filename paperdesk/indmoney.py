@@ -6,6 +6,7 @@ the transport (`http_get`) turns into a header. The token never appears in a URL
 import csv
 import io
 import json
+import threading
 import time as _time
 import urllib.error
 import urllib.parse
@@ -45,10 +46,12 @@ class Client:
     def __init__(self, token: Callable[[], str], get: Callable[[str, dict], tuple[int, object]] = http_get,
                  sleep: Callable[[float], None] = _time.sleep):
         self.token, self.get, self.sleep = token, get, sleep
+        self.pace = threading.Lock()  # one spacing queue for every thread using this client
 
     def _call(self, path: str, params: dict) -> object:
         for attempt in (0, 1):
-            self.sleep(0.2)  # the data APIs allow 5 requests a second
+            with self.pace:
+                self.sleep(0.2)  # the data APIs allow 5 requests a second
             try:
                 status, body = self.get(path, {**params, "Authorization": self.token()})
             except TokenError:
