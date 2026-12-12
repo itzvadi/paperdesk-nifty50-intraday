@@ -16,6 +16,7 @@ from .indmoney_auth import TokenError
 
 BACKOFF = (1, 2, 4, 8, 16, 30)
 SEED_TRIES, SEED_RETRY_SECONDS = 3, 5
+HEALTHY = timedelta(minutes=10)  # a connection that lasted this long earns another token regeneration
 SUBSCRIBE_MODE = "quote"
 
 
@@ -107,6 +108,7 @@ class Collector:
         self.desk, self.client, self.token_fn, self.connect, self.now, self.until, self.sleep = (
             desk, client, token_fn, connect, now, until, sleep)
         self.bars, self.vwap = MinuteBars(), Vwap()
+        self.connected_since: datetime | None = None
         self.dirty: dict[str, dict] = {}
         self.pending: list[tuple] = []
         self.ticks, self.last_tick, self.connected = 0, None, False
@@ -205,16 +207,23 @@ class Collector:
     # ------------------------------------------------------------ gaps
 
     def _backfill(self) -> None:
-        """After a reconnect, fetch the 1-minute bars missed for open positions and apply their stops."""
+        """Fetch the 1-minute bars missed for open positions and apply their stops.
+
+        While disconnected the latest bar also becomes the quote, so the 15:15 square-off can still fill.
+        """
         rows = self.desk._open_rows()
         for p in rows:
-            token = self.desk._token(json.loads(p["legs"])[0]["symbol"])
+            symbol = json.loads(p["legs"])[0]["symbol"]
+            token = self.desk._token(symbol)
             if not token:
                 continue
             last = self.desk.db.execute("SELECT MAX(ts) AS t FROM candles WHERE token=? AND interval='1minute'", (token,)).fetchone()["t"]
             start = datetime.fromisoformat(last or p["opened_at"]) - timedelta(minutes=1)
             try:
-                self.desk.put_candles(self.client.history([token], "1minute", start, self.now()))
+                bars = self.client.history([token], "1minute", start, self.now())
+                self.desk.put_candles(bars)
+                if bars and not self.connected:
+                    self._quote_from_bar(symbol, bars[-1])
             except TokenError:
                 raise AuthFailure from None
             except (ValueError, OSError) as e:
@@ -243,20 +252,42 @@ class Collector:
                 if mine:
                     self.vwap.seed(token, mine)
 
+    def _quote_from_bar(self, symbol: str, bar: tuple) -> None:
+        r = self.desk.db.execute("SELECT data FROM quotes WHERE symbol=?", (symbol,)).fetchone()
+        q = json.loads(r["data"]) if r else None
+        ts, close = bar[2], bar[6]
+        if q and datetime.fromisoformat(ts) > datetime.fromisoformat(q["ts"]):
+            self.desk.put_quotes({symbol: {**q, "last": close, "bid": close, "ask": close, "ts": ts, "traded": ts, "book": "last"}})
+
+    def _save_unwritten(self) -> None:
+        """Store what the feed built so far, so a later backfill overwrites it with whole candles."""
+        if self.dirty:
+            self.desk.put_quotes(self.dirty)
+        self.desk.put_candles(self.pending + self.bars.flush())
+        self.dirty, self.pending, self.bars = {}, [], MinuteBars()
+
+    def _protect_exits(self) -> None:
+        """No live feed: apply stops, targets and square-off to open positions from REST candles."""
+        self._save_unwritten()
+        try:
+            self._backfill()
+        except AuthFailure:
+            self.log("backfill failed: token rejected")
+            self.desk.mark()
+
     # ------------------------------------------------------------ main loop
 
     async def _session(self, token: str, reconnected: bool) -> None:
         instruments = [f"NSE:{i}" for i in self.names_by_id if i != indmoney.INDEX_ID] + [f"NIDX:{indmoney.INDEX_ID}"]
         async with self.connect(token) as ws:
             await ws.send(json.dumps({"action": "subscribe", "mode": SUBSCRIBE_MODE, "instruments": instruments}))
-            self.connected = True
+            self.connected, self.connected_since = True, self.now()
             self.log("connected" + (" (reconnect)" if reconnected else ""))
             if reconnected:
-                # Save what was built before the gap first, so the backfill overwrites it with whole candles.
-                self.desk.put_candles(self.pending + self.bars.flush())
-                self.pending, self.bars = [], MinuteBars()
+                self._save_unwritten()
                 self._backfill()
             seeding = asyncio.create_task(self._seed_vwap()) if self.now().time() >= time(9, 16) else None
+            booking = None
             try:
                 while self.now().time() < self.until:
                     try:
@@ -264,12 +295,16 @@ class Collector:
                         self._on_message(raw)
                     except asyncio.TimeoutError:
                         pass
-                    await self._refresh_book()
+                    if booking is None or booking.done():
+                        if booking:
+                            booking.result()  # an unexpected error still surfaces
+                        booking = asyncio.create_task(self._refresh_book())  # never awaited here: stops come first
                     self._flush()
                     await asyncio.sleep(0)  # let the seeding task run even when ticks are queued
             finally:
-                if seeding:
-                    seeding.cancel()
+                for task in (seeding, booking):
+                    if task:
+                        task.cancel()
 
     async def run(self) -> int:
         try:
@@ -282,13 +317,17 @@ class Collector:
             return 2
         attempt, regenerated, reconnected = 0, False, False
         while self.now().time() < self.until:
+            self.connected_since = None
             try:
                 await self._session(token, reconnected)
                 break
             except AuthFailure:
                 self.connected = False
+                if self.connected_since and self.now() - self.connected_since >= HEALTHY:
+                    regenerated = False
                 if regenerated:
                     self.log("token rejected again after one regeneration; stopping")
+                    self._protect_exits()
                     return 2
                 regenerated = True
                 self.log("token rejected; regenerating once")
@@ -296,10 +335,12 @@ class Collector:
                     token = self.token_fn(fresh=True)
                 except TokenError as e:
                     self.log(f"could not regenerate: {e}")
+                    self._protect_exits()
                     return 2
             except (ConnectionError, OSError, asyncio.TimeoutError) as e:
                 self.connected = False
                 self.log(f"disconnected: {type(e).__name__}")
+                self._protect_exits()
                 self._beat()
                 await self.sleep(BACKOFF[min(attempt, len(BACKOFF) - 1)])
                 attempt += 1

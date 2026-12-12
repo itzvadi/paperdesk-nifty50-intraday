@@ -29,7 +29,10 @@ def main() -> int:
     command = json.load(sys.stdin).get("tool_input", {}).get("command", "")
     if not opens_pr(command):
         return 0
-    message = problem(command, Path(git("rev-parse", "--absolute-git-dir")) / "pr-review", git("rev-parse", "HEAD"))
+    try:
+        message = problem(command, Path(git("rev-parse", "--absolute-git-dir")) / "pr-review", git("rev-parse", "HEAD"))
+    except Exception as e:  # only exit code 2 blocks: a crash must not let the PR through
+        message = f"PR blocked: the review gate itself failed ({type(e).__name__})."
     if message:
         print(message, file=sys.stderr)
         return 2

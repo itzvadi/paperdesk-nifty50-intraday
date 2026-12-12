@@ -76,6 +76,8 @@ class FakeConnect:
 
         class Ctx:
             async def __aenter__(s):
+                if script and script[0][0] == "refuse":
+                    raise ConnectionError("refused")
                 if script and script[0][0] == "auth":
                     script.pop(0)
                     raise AuthFailure
@@ -512,7 +514,7 @@ def test_a_rejected_token_during_backfill_is_regenerated_not_fatal(rig):
     good, failed = c.client.history, []
 
     def history(ids, interval, start, end, index=False):
-        if start.strftime("%H:%M") != "09:15" and not failed:
+        if start.strftime("%H:%M") != "09:15" and c.connected and not failed:
             failed.append(1)
             raise TokenError("rejected")
         return good(ids, interval, start, end)
@@ -530,3 +532,80 @@ def test_a_drop_while_subscribing_is_a_reconnect_not_a_crash():
     ctx.ws = Dead()
     with pytest.raises(ConnectionError):
         asyncio.run(ctx.send("x"))
+
+
+# ---------------------------------------------------------------- exits must not wait on REST or the feed
+
+def open_position(desk, clock, infy):
+    seed(desk, clock, infy)
+    assert desk.submit({"cycle_id": "c1", "market_view": "v", "decisions": [trade()]})[0]["status"] == "filled"
+
+
+def position(desk):
+    return tuple(desk.db.execute("SELECT status, exit_reason FROM positions").fetchone())
+
+
+def test_a_hung_order_book_request_does_not_hold_up_stop_exits(rig):
+    desk, clock, build, infy = rig
+    open_position(desk, clock, infy)
+    c, *_ = build([[("tick", tick(infy, 985, 984.9, 985.0))] * 3 + [("end", None)]])
+    release, seen = threading.Event(), []
+
+    def hang(ids):
+        release.wait(2)
+        return {}
+
+    def note(raw):
+        Collector._on_message(c, raw)
+        seen.append(release.is_set())
+        if len(seen) == 3:
+            release.set()
+    c.client.depth, c._on_message = hang, note
+    started = monotonic()
+    run(c)
+    assert seen == [False, False, False] and monotonic() - started < 1.5
+    assert position(desk) == ("closed", "stop")
+
+
+def test_the_token_can_be_regenerated_again_after_a_healthy_spell(rig):
+    desk, clock, build, infy = rig
+    c, conn, calls, _ = build([[("auth", None)],
+                               [("tick", tick(infy, 1000)), ("silence", 900), ("auth", None)],
+                               [("end", None)]])
+    assert run(c) == 0 and calls == [False, True, True]
+
+
+def test_stops_still_apply_when_the_feed_cannot_reconnect(rig):
+    desk, clock, build, infy = rig
+    open_position(desk, clock, infy)
+    bar = (infy, "1minute", (T0 + timedelta(minutes=1)).isoformat(), 998, 999, 985, 995, 100)  # low 985 < stop 990
+    c, conn, *_ = build([[("refuse", None)]] * 3 + [[("end", None)]], history=[bar])
+    seen = []
+    inner = c.sleep
+
+    async def sleep(s):
+        seen.append(position(desk)[0])
+        await inner(s)
+    c.sleep = sleep
+    run(c)
+    assert seen[0] == "closed" and position(desk) == ("closed", "stop")
+
+
+def test_square_off_happens_during_an_outage_from_fresh_history(rig):
+    desk, clock, build, infy = rig
+    open_position(desk, clock, infy)
+    clock.now = T0.replace(hour=15, minute=15, second=30)
+    bar = (infy, "1minute", T0.replace(hour=15, minute=15).isoformat(), 1001, 1002, 1000, 1001, 100)
+    c, *_ = build([[("refuse", None)]] * 2 + [[("end", None)]], history=[bar])
+    run(c)
+    status, reason = position(desk)
+    assert status == "closed" and reason != "square_off_missed"
+
+
+def test_giving_up_on_the_token_still_applies_stops_first(rig):
+    desk, clock, build, infy = rig
+    open_position(desk, clock, infy)
+    bar = (infy, "1minute", (T0 + timedelta(minutes=1)).isoformat(), 998, 999, 985, 995, 100)
+    c, *_ = build([[("auth", None)], [("auth", None)]], history=[bar])
+    assert run(c) == 2
+    assert position(desk) == ("closed", "stop")

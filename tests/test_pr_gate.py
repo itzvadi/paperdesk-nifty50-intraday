@@ -24,3 +24,15 @@ def test_allowed_once_the_commit_is_reviewed_and_other_commands_pass(tmp_path):
     (tmp_path / "abc123.md").write_text("review")
     assert g.problem("gh pr create", tmp_path, "abc123") is None
     assert g.problem("ls", tmp_path, "zzz") is None
+
+
+def test_a_broken_gate_blocks_the_pr_and_leaves_other_commands_alone(monkeypatch):
+    import io
+    import json
+
+    def broken(*args):
+        raise OSError("no git")
+    monkeypatch.setattr(g, "git", broken)
+    for command, code in (("gh pr create", 2), ("ls", 0)):
+        monkeypatch.setattr(sys, "stdin", io.StringIO(json.dumps({"tool_input": {"command": command}})))
+        assert g.main() == code
