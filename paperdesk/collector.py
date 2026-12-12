@@ -196,7 +196,7 @@ class Collector:
             return
         try:
             got = await asyncio.to_thread(self.client.depth, list(tracked.values()))
-        except (ValueError, OSError, TokenError) as e:
+        except Exception as e:  # a bad reply must never end the collector: stops depend on it
             self.log(f"order book fetch failed: {type(e).__name__}")
             return
         for symbol, i in tracked.items():
@@ -226,7 +226,7 @@ class Collector:
                     self._quote_from_bar(symbol, bars[-1])
             except TokenError:
                 raise AuthFailure from None
-            except (ValueError, OSError) as e:
+            except Exception as e:  # as above: log it and go on to mark
                 self.log(f"backfill failed: {type(e).__name__}")
         if rows:
             self.desk.mark()
@@ -306,6 +306,10 @@ class Collector:
                     if task:
                         task.cancel()
 
+    def _was_healthy(self) -> bool:
+        """Did the session that just ended last long enough to count as working?"""
+        return bool(self.connected_since) and self.now() - self.connected_since >= HEALTHY
+
     async def run(self) -> int:
         try:
             ids = self.client.ids(self.desk.cfg["universe"]["equities"], self.desk.dir)
@@ -323,8 +327,8 @@ class Collector:
                 break
             except AuthFailure:
                 self.connected = False
-                if self.connected_since and self.now() - self.connected_since >= HEALTHY:
-                    regenerated = False
+                if self._was_healthy():
+                    attempt, regenerated = 0, False
                 if regenerated:
                     self.log("token rejected again after one regeneration; stopping")
                     self._protect_exits()
@@ -339,6 +343,8 @@ class Collector:
                     return 2
             except (ConnectionError, OSError, asyncio.TimeoutError) as e:
                 self.connected = False
+                if self._was_healthy():
+                    attempt, regenerated = 0, False
                 self.log(f"disconnected: {type(e).__name__}")
                 self._protect_exits()
                 self._beat()

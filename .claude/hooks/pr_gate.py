@@ -26,7 +26,11 @@ def git(*args: str) -> str:
 
 
 def main() -> int:
-    command = json.load(sys.stdin).get("tool_input", {}).get("command", "")
+    raw = sys.stdin.read()
+    try:
+        command = json.loads(raw).get("tool_input", {}).get("command", "")
+    except (ValueError, AttributeError):
+        command = raw  # unreadable input: block only if it looks like opening a PR
     if not opens_pr(command):
         return 0
     try:

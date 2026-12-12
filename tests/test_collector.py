@@ -609,3 +609,30 @@ def test_giving_up_on_the_token_still_applies_stops_first(rig):
     c, *_ = build([[("auth", None)], [("auth", None)]], history=[bar])
     assert run(c) == 2
     assert position(desk) == ("closed", "stop")
+
+
+def test_a_healthy_spell_that_ends_in_a_plain_drop_also_earns_a_new_token(rig):
+    desk, clock, build, infy = rig
+    c, conn, calls, _ = build([[("auth", None)], [("tick", tick(infy, 1000)), ("silence", 900)], [("auth", None)],
+                               [("end", None)]])
+    assert run(c) == 0 and calls == [False, True, True]
+
+
+def test_backoff_starts_over_after_a_healthy_spell(rig):
+    desk, clock, build, infy = rig
+    short = [("tick", tick(infy, 1000))]
+    c, conn, calls, sleeps = build([short, short, short, short + [("silence", 900)], [("end", None)]])
+    run(c)
+    assert sleeps == [1, 2, 4, 1]
+
+
+def test_an_unexpected_rest_error_is_logged_and_the_collector_keeps_running(rig):
+    desk, clock, build, infy = rig
+    open_position(desk, clock, infy)
+    c, *_ = build([[("tick", tick(infy, 1000))] * 5, [("tick", tick(infy, 985, 984.9, 985.0))] * 3 + [("end", None)]])
+
+    def boom(*a, **k):
+        raise AttributeError("not json")
+    c.client.depth, c.client.history = boom, boom
+    assert run(c) == 0 and position(desk) == ("closed", "stop")
+    assert "AttributeError" in (desk.dir / "collector.log").read_text()

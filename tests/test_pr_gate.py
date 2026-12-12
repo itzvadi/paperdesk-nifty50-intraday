@@ -36,3 +36,13 @@ def test_a_broken_gate_blocks_the_pr_and_leaves_other_commands_alone(monkeypatch
     for command, code in (("gh pr create", 2), ("ls", 0)):
         monkeypatch.setattr(sys, "stdin", io.StringIO(json.dumps({"tool_input": {"command": command}})))
         assert g.main() == code
+
+
+def test_unreadable_hook_input_blocks_only_a_pr_command(monkeypatch, tmp_path):
+    import io
+
+    monkeypatch.setattr(g, "git", lambda *args: str(tmp_path) if "--absolute-git-dir" in args else "unreviewed")
+
+    for raw, code in (("not json: gh pr create", 2), ("not json: ls", 0)):
+        monkeypatch.setattr(sys, "stdin", io.StringIO(raw))
+        assert g.main() == code
