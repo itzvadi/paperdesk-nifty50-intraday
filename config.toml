@@ -43,10 +43,16 @@ equities = [
   "ONGC", "POWERGRID", "RELIANCE", "SBILIFE", "SHRIRAMFIN", "SBIN", "SUNPHARMA",
   "TCS", "TATACONSUM", "TMPV", "TATASTEEL", "TECHM", "TITAN", "TRENT",
   "ULTRACEMCO",
+  # Nifty Next 50 added 2026-12-11 at the user's request (NSE ind_niftynext50list.csv, read the same day; no date in the file).
+  "ABB", "ADANIENSOL", "ADANIGREEN", "ADANIPOWER", "AMBUJACEM", "DMART", "BAJAJHLDNG", "BANKBARODA", "BPCL",
+  "BOSCHLTD", "BRITANNIA", "CGPOWER", "CANBK", "CHOLAFIN", "CUMMINSIND", "DLF", "DIVISLAB", "GAIL", "GODREJCP",
+  "HDFCAMC", "HAL", "HINDZINC", "POWERINDIA", "HYUNDAI", "IOC", "IRFC", "JINDALSTEL", "LTM", "MAZDOCK",
+  "MUTHOOTFIN", "PIDILITIND", "POLYCAB", "PFC", "PNB", "MOTHERSON", "ENRIN", "SIEMENS", "SOLARINDS", "TVSMOTOR",
+  "TATACAP", "TMCV", "TATAPOWER", "TORNTPHARM", "UNIONBANK", "VBL", "VAML", "VEDL", "IDEA", "WIPRO", "ZYDUSLIFE",
 ]
 
 [equity]
 max_notional_pct = 20.0        # per position; no leverage
-min_traded_value_cr = 100      # traded so far today (volume x average price)
+min_traded_value_cr = 10       # traded so far today (volume x average price); user, 2026-12-12: was 100
 max_spread_pct = 0.10
 max_cost_r = 0.25              # round-trip charges must be under a quarter of the planned risk

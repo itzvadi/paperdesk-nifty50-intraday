@@ -4,10 +4,11 @@ Sources: Opus advisor review (2026-12-01); Zarattini, Barbon, Aziz, SSRN 4729284
 commission only, 5-minute range). Whether it works on NSE large caps is unknown. Start from "no edge".
 
 ## Rules
-- Universe: Nifty 50 (history for Nifty 200 is too heavy for the free connector).
+- Universe: Nifty 50, plus Nifty Next 50 from 2026-12-11 (user request). The replay found the next tier adds days with a list but a worse edge.
 - Watchlist built once at 09:30 and frozen; one optional refresh at 10:30 with the same formula.
 - RVOL15 = volume 09:15-09:30 today / average of the same window over the previous 14 sessions. Require >= 1.5.
 - Filters: spread <= 0.05%, ATR14 >= 1.2% of price, stop distance 0.3%-1.0% of price, enough traded value (>= 15 cr).
+- Spread: untracked names have no order book when the list is built, so the 0.05% limit is applied at entry.
 - Keep the top 5-6 by RVOL15; tie-break on relative strength against NIFTY.
 - Setup: break of the 09:15-09:30 range, in the direction of that candle and of relative strength.
 - Stop: far side of the range, or 0.25 x ATR14 from entry if that is wider.

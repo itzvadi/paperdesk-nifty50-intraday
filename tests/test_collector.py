@@ -172,14 +172,14 @@ def test_vwap_seed_uses_typical_price():
 
 # ---------------------------------------------------------------- collector
 
-def test_one_subscribe_message_for_fifty_names_and_the_index(rig):
+def test_one_subscribe_message_for_every_universe_name_and_the_index(rig):
     desk, clock, build, infy = rig
     c, conn, calls, _ = build([[("end", None)]])
     assert run(c) == 0
     assert len(conn.sent) == 1
     sub = conn.sent[0]
     assert sub["action"] == "subscribe" and sub["mode"] == "quote"
-    assert len(sub["instruments"]) == 51 and "NIDX:40000001" in sub["instruments"]
+    assert len(sub["instruments"]) == len(desk.cfg["universe"]["equities"]) + 1 and "NIDX:40000001" in sub["instruments"]
     assert calls == [False]
 
 
@@ -402,3 +402,46 @@ def test_crossed_book_is_ignored(rig):
     c.client.book = {infy: {"bid": 1001.0, "ask": 1000.0, "bid_qty": 1, "ask_qty": 1}}
     run(c)
     assert quote_of(desk, "NSE:INFY")["book"] == "last"
+
+
+# ---------------------------------------------------------------- VWAP after joining late
+
+def day_bar(token, hh, mm, price, volume):
+    return (token, "1minute", T0.replace(hour=hh, minute=mm).isoformat(), price, price + 3, price - 3, price, volume)
+
+
+def test_joining_after_the_open_seeds_vwap_from_the_days_candles(rig):
+    desk, clock, build, infy = rig
+    c, *_ = build([[("tick", tick(infy, 1000))] * 40 + [("end", None)]], history=[day_bar(infy, 10, 0, 909, 100)])
+    run(c)
+    assert quote_of(desk, "NSE:INFY")["vwap"] == 909
+    ids, interval, start, _ = c.client.calls[0]
+    assert interval == "1minute" and (start.hour, start.minute) == (9, 15)
+    assert sorted(i for call in c.client.calls for i in call[0]) == sorted(i for i in c.names_by_id if i != indmoney.INDEX_ID)
+
+
+def test_reconnect_reseeds_vwap_without_counting_twice(rig):
+    desk, clock, build, infy = rig
+    ticks = [("tick", tick(infy, 1000))] * 40
+    c, *_ = build([ticks, ticks + [("end", None)]], history=[day_bar(infy, 10, 0, 909, 100), day_bar(infy, 10, 1, 1009, 100)])
+    run(c)
+    assert c.vwap.v[infy] == 200 and quote_of(desk, "NSE:INFY")["vwap"] == 959
+
+
+def test_no_vwap_seed_before_the_first_minute_has_closed(rig):
+    desk, clock, build, infy = rig
+    clock.now = T0.replace(hour=9, minute=0)
+    c, *_ = build([[("tick", tick(infy, 1000))] * 5 + [("end", None)]])
+    run(c)
+    assert not c.client.calls
+
+
+def test_a_failed_vwap_seed_is_logged_and_ticks_continue(rig):
+    desk, clock, build, infy = rig
+    c, *_ = build([[("tick", tick(infy, 1000))] * 5 + [("end", None)]])
+
+    def boom(*a, **k):
+        raise OSError("down")
+    c.client.history = boom
+    assert run(c) == 0 and c.ticks == 5
+    assert "vwap seed failed" in (desk.dir / "collector.log").read_text()

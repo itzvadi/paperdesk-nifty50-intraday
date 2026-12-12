@@ -91,11 +91,13 @@ class Vwap:
         return self.pv[token] / self.v[token] if self.v[token] else price
 
     def seed(self, token: int, rows: list[tuple]) -> None:
-        """Start from REST 1-minute candles (typical price x volume) when joining after the open."""
+        """Restart from the day's REST 1-minute candles (typical price x volume) after joining late or a gap."""
+        self.pv[token] = self.v[token] = 0.0
+        self.last.pop(token, None)  # the next tick only sets the volume baseline, so the gap is not counted twice
         for r in rows:
             _, _, _, _o, h, lo, c, v = r
-            self.pv[token] = self.pv.get(token, 0.0) + (h + lo + c) / 3 * (v or 0)
-            self.v[token] = self.v.get(token, 0.0) + (v or 0)
+            self.pv[token] += (h + lo + c) / 3 * (v or 0)
+            self.v[token] += v or 0
 
 
 class Collector:
@@ -104,6 +106,7 @@ class Collector:
         self.desk, self.client, self.token_fn, self.connect, self.now, self.until, self.sleep = (
             desk, client, token_fn, connect, now, until, sleep)
         self.bars, self.vwap = MinuteBars(), Vwap()
+        self.unseeded: list[int] = []  # names whose VWAP still needs the day's candles
         self.dirty: dict[str, dict] = {}
         self.pending: list[tuple] = []
         self.ticks, self.last_tick, self.connected = 0, None, False
@@ -217,6 +220,23 @@ class Collector:
         if rows:
             self.desk.mark()
 
+    async def _seed_vwap(self) -> None:
+        """One batch per loop turn, so ticks and exits keep flowing while the whole universe is fetched."""
+        if not self.unseeded:
+            return
+        batch, self.unseeded = self.unseeded[:indmoney.BATCH], self.unseeded[indmoney.BATCH:]
+        n = self.now()
+        try:
+            rows = await asyncio.to_thread(self.client.history, batch, "1minute",
+                                           n.replace(hour=9, minute=15, second=0, microsecond=0), n)
+        except (ValueError, OSError, TokenError) as e:
+            self.log(f"vwap seed failed: {type(e).__name__}")
+            return
+        for token in batch:
+            mine = [r for r in rows if r[0] == token]
+            if mine:
+                self.vwap.seed(token, mine)
+
     # ------------------------------------------------------------ main loop
 
     async def _session(self, token: str, reconnected: bool) -> None:
@@ -227,6 +247,8 @@ class Collector:
             self.log("connected" + (" (reconnect)" if reconnected else ""))
             if reconnected:
                 self._backfill()
+            late = self.now().time() >= time(9, 16)
+            self.unseeded = [i for i in self.names_by_id if i != indmoney.INDEX_ID] if late else []
             while self.now().time() < self.until:
                 try:
                     raw = await asyncio.wait_for(ws.recv(), timeout=1.0)
@@ -234,6 +256,7 @@ class Collector:
                 except asyncio.TimeoutError:
                     pass
                 await self._refresh_book()
+                await self._seed_vwap()
                 self._flush()
 
     async def run(self) -> int:

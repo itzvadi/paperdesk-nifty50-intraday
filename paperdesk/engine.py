@@ -314,6 +314,8 @@ class Desk:
         if d.side != item["side"]:
             raise Reject(f"{name} is listed as {item['side']} only")
         q = self._quote(d.symbol)
+        if q["bid"] > 0 and q["ask"] > 0 and selection.spread_pct(q) > rules["max_spread_pct"]:
+            raise Reject(f"spread {selection.spread_pct(q):.3f}% is over the list's {rules['max_spread_pct']}%")
         broken = q["ask"] > item["or_high"] if d.side == "BUY" else q["bid"] < item["or_low"]
         if not broken:
             raise Reject(f"opening range not broken: {item['or_low']}-{item['or_high']}")
