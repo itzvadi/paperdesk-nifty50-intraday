@@ -1,0 +1,28 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
+<plist version="1.0">
+<dict>
+	<key>EnvironmentVariables</key>
+	<dict>
+		<key>PAPERDESK_DIR</key>
+		<string>__PAPERDESK_DIR__</string>
+		<key>TZ</key>
+		<string>Asia/Kolkata</string>
+	</dict>
+	<key>Label</key>
+	<string>com.paperdesk.auto</string>
+	<key>ProgramArguments</key>
+	<array>
+		<string>/bin/zsh</string>
+		<string>__PAPERDESK_DIR__/scripts/paperdesk-auto.sh</string>
+	</array>
+	<key>StandardErrorPath</key>
+	<string>__PAPERDESK_DIR__/logs/launchd.err.log</string>
+	<key>StandardOutPath</key>
+	<string>__PAPERDESK_DIR__/logs/launchd.out.log</string>
+	<key>StartInterval</key>
+	<integer>60</integer>
+	<key>WorkingDirectory</key>
+	<string>__PAPERDESK_DIR__</string>
+</dict>
+</plist>

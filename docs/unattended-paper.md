@@ -73,3 +73,48 @@ history) from entry rejection reasons (range not broken is a waiting state; chas
 no real book, stale quote, charges, reward:risk, unreviewed trade, approval expiry).
 A day with no listed name or no break is a valid strategy result. A day lost to missing
 history, stale quotes, no real book or expired approval is an operations failure.
+
+## macOS (your Mac, INDmoney + Keychain)
+
+This is the official-feed route: the collector runs on the Mac, INDmoney secrets stay in
+the macOS Keychain, and the deterministic runner needs no model session.
+
+```bash
+git fetch origin fix/unattended-paper-runner
+git checkout fix/unattended-paper-runner   # or main, once PR #2 is merged
+make setup
+make test
+.venv/bin/paperdesk token                  # proves Keychain INDmoney secrets work; prints no secret
+.venv/bin/paperdesk history-sync           # 15-minute history for the universe + NIFTY
+mkdir -p logs
+```
+
+For one manual test day, keep the Mac awake and plugged in, then in two terminals:
+
+```bash
+caffeinate -dims                            # terminal 1: do not let the Mac sleep
+.venv/bin/paperdesk collect --until 15:35   # terminal 2: live INDmoney collector
+```
+
+And every minute from 09:31 to 15:20 IST (or install the launchd jobs below):
+
+```bash
+.venv/bin/paperdesk auto --approve-paper
+.venv/bin/paperdesk funnel                  # after the close: why it traded or did not
+```
+
+To make it weekday-automatic, install the three launchd templates in `docs/launchd/`
+(history 09:00, collector 09:05, auto every minute with a session-time gate). Replace
+`__PAPERDESK_DIR__` with the absolute checkout path first:
+
+```bash
+for f in docs/launchd/com.paperdesk.*.plist; do
+  sed "s#__PAPERDESK_DIR__#$PWD#g" "$f" > ~/Library/LaunchAgents/$(basename "$f")
+  launchctl bootstrap gui/$(id -u) ~/Library/LaunchAgents/$(basename "$f")
+done
+launchctl list | grep paperdesk
+```
+
+The Mac must still be awake and online for the session (`caffeinate -dims`, lid open or
+clamshell on power). launchd cannot run jobs while the Mac is asleep; a slept-through
+09:31 is an operations failure the funnel will show as missing history/stale quotes.
