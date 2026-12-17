@@ -134,3 +134,15 @@ def test_layered_secrets_override_only_set_keys(tmp_path):
     layered = LayeredSecrets(Fake({"a": "env"}), Fake({"a": "keychain", "b": "keychain"}))
     assert layered.get("a") == "env"
     assert layered.get("b") == "keychain"
+
+
+def test_a_halt_rejection_does_not_use_up_the_days_attempt(orb, clock):
+    auto_cycle(orb)  # build watchlist
+    break_quote(orb, clock)
+    orb.halt("test halt")
+    halted = auto_cycle(orb)
+    assert halted["submitted"][0]["status"] == "rejected"
+    assert "halted" in halted["submitted"][0]["reasons"][0]
+    orb.resume()
+    retried = auto_cycle(orb)
+    assert retried["submitted"][0]["status"] == "filled"

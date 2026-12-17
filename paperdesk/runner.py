@@ -6,6 +6,7 @@ notice an opening-range break from the stored quote, and submit the same decisio
 engine already validates. It cannot place a real order; PaperDesk has no broker path.
 """
 import json
+import uuid
 from collections import Counter
 
 from . import watchlist as selection
@@ -37,6 +38,13 @@ def _category(reason: str) -> str:
         ("approval window", "approval_expired"),
     ]
     return next((label for needle, label in checks if needle in text), "other")
+
+
+# Rejections that are a strategy verdict on the name itself. Everything else
+# (halted, no_real_book, unreviewed_trade, loss limits, stale/missing quote) is
+# desk-side state that can clear, so the name may be attempted again.
+STRATEGY_REJECTIONS = {"chase_limit", "stop_distance", "charges",
+                       "reward_risk_after_charges", "spread"}
 
 
 def funnel(desk, day: str | None = None) -> dict:
@@ -90,13 +98,17 @@ def _already_attempted(desk, symbol: str) -> bool:
     for row in desk.db.execute("SELECT decision FROM tickets WHERE created>=?", (day,)):
         if json.loads(row["decision"]).get("symbol") == f"NSE:{symbol}":
             return True
-    # A rejected break is still today's one attempt: retrying every minute would break
-    # that rule and double-count the rejection in the funnel.
+    # A strategy rejection is today's one attempt: retrying every minute would break
+    # that rule and double-count the rejection in the funnel. A desk-side rejection
+    # (halt, missing order book, unreviewed trade, loss limit) is an operations state,
+    # not a strategy verdict on this name, so it must not block a later retry.
     for row in desk.db.execute("SELECT payload, results FROM decisions WHERE ts>=?", (day,)):
         payload = json.loads(row["payload"])
         results = json.loads(row["results"] or "[]")
         for decision, result in zip(payload.get("decisions", []), results):
-            if decision.get("symbol") == f"NSE:{symbol}" and result.get("status") == "rejected":
+            if decision.get("symbol") != f"NSE:{symbol}" or result.get("status") != "rejected":
+                continue
+            if {_category(reason) for reason in result.get("reasons", [])} & STRATEGY_REJECTIONS:
                 return True
     return False
 
@@ -161,7 +173,7 @@ def _auto_cycle(desk, approve_paper: bool = False) -> dict:
             out["waiting"].append({"symbol": symbol, "reason": "opening range not broken",
                                    "range": [item["or_low"], item["or_high"]], "side": item["side"]})
             continue
-        cycle_id = f"auto-{now:%Y%m%d-%H%M%S}-{symbol}"
+        cycle_id = f"auto-{now:%Y%m%d-%H%M%S}-{symbol}-{uuid.uuid4().hex[:8]}"
         decision = {
             "action": "open", "structure": "EQ", "symbol": f"NSE:{symbol}", "side": item["side"],
             "stop": item["stop"], "target": item["target"], "setup": "orb15",
