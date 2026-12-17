@@ -1,0 +1,168 @@
+"""Deterministic paper-trading runner.
+
+The strategy rules do not live here. This module only removes the fragile human/model
+steps from the operating chain: build the frozen watchlist when it is due, mark exits,
+notice an opening-range break from the stored quote, and submit the same decision the
+engine already validates. It cannot place a real order; PaperDesk has no broker path.
+"""
+import json
+from collections import Counter
+
+from . import watchlist as selection
+from .engine import Reject
+
+
+def _category(reason: str) -> str:
+    text = reason.lower()
+    checks = [
+        ("history", "missing_history"),
+        ("volume only", "relative_volume"),
+        ("atr", "atr"),
+        ("traded value", "traded_value"),
+        ("spread", "spread"),
+        ("no direction", "no_direction"),
+        ("nifty", "relative_strength"),
+        ("stop", "stop_distance"),
+        ("not broken", "range_not_broken"),
+        ("chasing", "chase_limit"),
+        ("real order book", "no_real_book"),
+        ("reward:risk", "reward_risk_after_charges"),
+        ("charges", "charges"),
+        ("stale quote", "stale_quote"),
+        ("no quote", "missing_quote"),
+        ("review the closed", "unreviewed_trade"),
+        ("halted", "halted"),
+        ("market closed", "market_closed"),
+        ("approval window", "approval_expired"),
+    ]
+    return next((label for needle, label in checks if needle in text), "other")
+
+
+def funnel(desk, day: str | None = None) -> dict:
+    """Why today did or did not produce a paper trade, counted at every gate."""
+    day = day or desk.now().date().isoformat()
+    row = desk.db.execute("SELECT data, built_at, builds FROM watchlists WHERE day=?", (day,)).fetchone()
+    watch = json.loads(row["data"]) if row else None
+    reasons = Counter()
+    if watch:
+        for rejected in watch.get("rejected", []):
+            reasons.update(_category(reason) for reason in rejected.get("why_not", []))
+        reasons["missing_history"] += len(watch.get("missing", []))
+
+    decisions = [json.loads(r["results"] or "[]") for r in desk.db.execute(
+        "SELECT results FROM decisions WHERE ts>=? AND ts<?", (day, day + "T99"))]
+    entry_reasons = Counter()
+    statuses = Counter()
+    for results in decisions:
+        for result in results:
+            statuses[result.get("status", "unknown")] += 1
+            entry_reasons.update(_category(reason) for reason in result.get("reasons", []))
+
+    tickets = Counter(r["status"] for r in desk.db.execute(
+        "SELECT status FROM tickets WHERE created>=? AND created<?", (day, day + "T99")))
+    positions = Counter(r["status"] for r in desk.db.execute(
+        "SELECT status FROM positions WHERE opened_at>=? AND opened_at<?", (day, day + "T99")))
+    return {
+        "day": day,
+        "watchlist_built": bool(watch),
+        "watchlist_built_at": row["built_at"] if row else None,
+        "watchlist_builds": row["builds"] if row else 0,
+        "assessed": watch.get("assessed", 0) if watch else 0,
+        "missing_history": len(watch.get("missing", [])) if watch else 0,
+        "listed": [item["symbol"] for item in watch.get("list", [])] if watch else [],
+        "watchlist_rejection_reasons": dict(sorted(reasons.items())),
+        "decision_cycles": len(decisions),
+        "decision_statuses": dict(sorted(statuses.items())),
+        "entry_rejection_reasons": dict(sorted(entry_reasons.items())),
+        "tickets": dict(sorted(tickets.items())),
+        "positions": dict(sorted(positions.items())),
+    }
+
+
+def _already_attempted(desk, symbol: str) -> bool:
+    """One deterministic attempt per listed name per day; no duplicate tickets every minute."""
+    day = desk.now().date().isoformat()
+    if desk.db.execute("SELECT 1 FROM positions WHERE underlying=? AND opened_at>=? LIMIT 1",
+                       (symbol, day)).fetchone():
+        return True
+    for row in desk.db.execute("SELECT decision FROM tickets WHERE created>=?", (day,)):
+        if json.loads(row["decision"]).get("symbol") == f"NSE:{symbol}":
+            return True
+    return False
+
+
+def _ensure_watchlist(desk) -> tuple[dict | None, str | None]:
+    now = desk.now()
+    rules = selection.RULES
+    if now.strftime("%H:%M") < rules["build_after"]:
+        return None, f"waiting for the opening range to complete at {rules['build_after']}"
+    have = desk.watchlist()
+    refresh_due = bool(have and have["builds"] == 1 and now.strftime("%H:%M") >= rules["refresh_after"]
+                       and have["built_at"][11:16] < rules["refresh_after"])
+    if have and not refresh_due:
+        return have, None
+    try:
+        return desk.build_watchlist(), None
+    except ValueError as e:
+        return have, str(e)
+
+
+def auto_cycle(desk, approve_paper: bool = False) -> dict:
+    """Run one unattended paper cycle. Safe to call every minute from cron/systemd.
+
+    Approval remains the default when the config requires it. ``approve_paper`` is an
+    explicit paper-only choice by the operator; every engine rule is still rechecked
+    at approval time, and there is still no path to a broker.
+    """
+    now = desk.now()
+    out = {"time": now.isoformat(timespec="seconds"), "marks": desk.mark(), "watchlist": [],
+           "waiting": [], "submitted": [], "blocked": []}
+    watch, problem = _ensure_watchlist(desk)
+    if problem:
+        out["blocked"].append(problem)
+    if not watch:
+        out["funnel"] = funnel(desk)
+        return out
+    out["watchlist"] = [item["symbol"] for item in watch.get("list", [])]
+    if now.strftime("%H:%M") >= selection.RULES["no_entry_after"]:
+        out["blocked"].append(f"no orb15 entry after {selection.RULES['no_entry_after']}")
+        out["funnel"] = funnel(desk)
+        return out
+
+    lessons = [f"L{x['id']}: {x['lesson']}" for x in desk.required_lessons("orb15")]
+    for item in watch.get("list", []):
+        symbol = item["symbol"]
+        if _already_attempted(desk, symbol):
+            out["waiting"].append({"symbol": symbol, "reason": "already attempted today"})
+            continue
+        try:
+            quote = desk._quote(f"NSE:{symbol}")
+        except Reject as e:
+            out["blocked"].append({"symbol": symbol, "reason": str(e)})
+            continue
+        broken = quote["ask"] > item["or_high"] if item["side"] == "BUY" else quote["bid"] < item["or_low"]
+        if not broken:
+            out["waiting"].append({"symbol": symbol, "reason": "opening range not broken",
+                                   "range": [item["or_low"], item["or_high"]], "side": item["side"]})
+            continue
+        cycle_id = f"auto-{now:%Y%m%d-%H%M%S}-{symbol}"
+        decision = {
+            "action": "open", "structure": "EQ", "symbol": f"NSE:{symbol}", "side": item["side"],
+            "stop": item["stop"], "target": item["target"], "setup": "orb15",
+            "rationale": (f"Deterministic orb15 break: {item['side']} through "
+                          f"{item['or_high'] if item['side'] == 'BUY' else item['or_low']} "
+                          f"on the frozen relative-volume watchlist (RVOL {item.get('rvol')})."),
+            "invalidation": f"Stop at {item['stop']}; square off by 15:15 IST.",
+            "lessons_applied": lessons,
+        }
+        result = desk.submit({
+            "cycle_id": cycle_id,
+            "market_view": "Deterministic runner: frozen orb15 watchlist only; no discretionary market view.",
+            "equity": f"TRADE: {symbol} {item['side']} opening-range break",
+            "decisions": [decision],
+        })[0]
+        if approve_paper and result.get("status") == "pending":
+            result = desk.approve(result["ticket"])
+        out["submitted"].append({"symbol": symbol, **result})
+    out["funnel"] = funnel(desk)
+    return out

@@ -19,7 +19,11 @@ JOURNAL = ROOT / "journal" / "lessons.md"
 
 
 def data_dir() -> Path:
-    return Path(os.environ.get("PAPERDESK_DATA") or Path.home() / "Library/Application Support/PaperDesk")
+    if os.environ.get("PAPERDESK_DATA"):
+        return Path(os.environ["PAPERDESK_DATA"])
+    if sys.platform == "darwin":
+        return Path.home() / "Library/Application Support/PaperDesk"
+    return Path(os.environ.get("XDG_DATA_HOME") or Path.home() / ".local/share") / "paperdesk"
 
 
 def open_desk() -> Desk:
@@ -99,6 +103,10 @@ def main(argv=None) -> int:
     sub.add_parser("collect", help="run the INDmoney live-price collector (one process; exits at --until)").add_argument(
         "--until", default="15:35")
     sub.add_parser("xcheck", help="compare Kite and INDmoney prices; halts entries on a large gap")
+    auto = sub.add_parser("auto", help="one deterministic orb15 paper cycle; safe to run every minute")
+    auto.add_argument("--approve-paper", action="store_true",
+                      help="explicitly auto-approve paper tickets (engine rules still rechecked; no broker path)")
+    sub.add_parser("funnel", help="count today's watchlist and entry rejection reasons")
     a = ap.parse_args(argv)
     if a.cmd == "collect":
         from .collector import run_collect
@@ -176,6 +184,12 @@ def main(argv=None) -> int:
             out = desk.decline(a.ticket, a.reason)
         elif a.cmd == "xcheck":
             out = desk.xcheck()
+        elif a.cmd == "auto":
+            from .runner import auto_cycle
+            out = auto_cycle(desk, approve_paper=a.approve_paper)
+        elif a.cmd == "funnel":
+            from .runner import funnel
+            out = funnel(desk)
         elif a.cmd == "history-needed":
             out = desk.history_needed()
         elif a.cmd == "lessons":
