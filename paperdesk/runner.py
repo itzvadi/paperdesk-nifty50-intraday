@@ -80,6 +80,10 @@ def funnel(desk, day: str | None = None) -> dict:
         "assessed": watch.get("assessed", 0) if watch else 0,
         "missing_history": len(watch.get("missing", [])) if watch else 0,
         "listed": [item["symbol"] for item in watch.get("list", [])] if watch else [],
+        "fallback_1m": [item["symbol"] for item in watch.get("list", []) if item.get("fallback_1m")] if watch else [],
+        "pending_review": [x["id"] for x in desk._unreviewed()],
+        "review_block": ("entries refused: closed trade(s) need `paperdesk review` first"
+                         if desk._unreviewed() else None),
         "watchlist_rejection_reasons": dict(sorted(reasons.items())),
         "decision_cycles": len(decisions),
         "decision_statuses": dict(sorted(statuses.items())),
@@ -157,6 +161,10 @@ def _auto_cycle(desk, approve_paper: bool = False) -> dict:
         out["funnel"] = funnel(desk)
         return out
 
+    if desk._unreviewed():
+        out["blocked"].append(
+            "entries refused: closed trade(s) "
+            f"{[x['id'] for x in desk._unreviewed()]} need `paperdesk review` first")
     lessons = [f"L{x['id']}: {x['lesson']}" for x in desk.required_lessons("orb15")]
     for item in watch.get("list", []):
         symbol = item["symbol"]

@@ -266,7 +266,7 @@ class Desk:
                              "high": max(b["high"] for b in minute),
                              "low": min(b["low"] for b in minute),
                              "close": minute[-1]["close"],
-                             "volume": sum(b["volume"] or 0 for b in minute)})
+                             "volume": sum(b["volume"] or 0 for b in minute), "fallback_1m": True})
                 bars.sort(key=lambda b: b["ts"])
         return bars
 

@@ -126,3 +126,16 @@ The 09:00 history sync cannot contain today's 09:15 candle, and the collector st
 09:15-09:29 1-minute bars into the opening 15-minute candle. If today's candle is
 still missing for most assessed names, the build refuses to freeze an empty list and
 the next minute's cycle retries.
+
+Only install the four `docs/launchd/` templates. The legacy
+`ops/com.paperdesk.collector.plist` is deprecated and must not be installed, or two
+collectors will run.
+
+When the opening candle is built from collector 1-minute bars (fallback), the name is
+flagged `fallback_1m` in the watchlist and funnel, and the volume-derived filters
+(relative volume, traded value) are not applied to it, because collector volume can
+under-count. Compare fallback volume against history-sync volume on a past day before
+trusting it as a filter again.
+
+If a closed trade is waiting for `paperdesk review`, entries are refused and both
+`paperdesk auto` and `paperdesk funnel` say so explicitly (`review_block`).

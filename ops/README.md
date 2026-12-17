@@ -1,5 +1,10 @@
 # Running the collector under launchd
 
+> **Deprecated:** `ops/com.paperdesk.collector.plist` must not be installed; it would
+> run a second collector. Install only the four templates in `docs/launchd/`
+> (see `docs/unattended-paper.md`). The instructions below are kept for uninstalling
+> the legacy job.
+
 The collector (`paperdesk collect`) holds the INDmoney price WebSocket and runs without a Claude session.
 The job starts Monday to Friday at 09:00 under `caffeinate -i` (keeps the Mac awake while it runs) and the collector
 exits itself at 15:35. No secret is in the plist: the token manager reads the Keychain.
