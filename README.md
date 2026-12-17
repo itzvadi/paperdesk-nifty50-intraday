@@ -119,6 +119,8 @@ Every command is `.venv/bin/paperdesk <command>` and prints JSON unless noted.
 | `collect [--until 15:35]` | The live-price collector: one INDmoney WebSocket, quotes and 1-minute candles into the desk, tick-driven exits. Runs without Claude. |
 | `xcheck` | Compare Kite and INDmoney prices; a gap over 0.5% halts entries. |
 | `tickets` / `approve N` / `decline N "why"` | Entry tickets: every entry waits for your approval, and the engine re-checks every rule at the price when you approve. |
+| `auto [--approve-paper]` | One deterministic `orb15` paper cycle: build the watchlist when due, mark exits, submit a listed break. Safe every minute; see [`docs/unattended-paper.md`](docs/unattended-paper.md). |
+| `funnel` | Count today's watchlist and entry rejection reasons, so a no-trade day says which gate stopped it. |
 | `halt [reason]` / `resume` | Block or allow new entries. |
 | `ingest` | Read a Kite reply from stdin into the desk (the hook does this automatically). |
 

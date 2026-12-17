@@ -108,7 +108,7 @@ class TokenManager:
             raise TokenError("refused: a token was requested less than 60 seconds ago")
         client, mpin, seed = (self.secrets.get(s) for s in (S_CLIENT, S_MPIN, S_TOTP))
         if not (client and mpin and seed):
-            raise TokenError("keychain is missing the INDmoney client id, MPIN or TOTP secret (or access was denied)")
+            raise TokenError("secret store is missing the INDmoney client id, MPIN or TOTP secret (or access was denied)")
         at = now.timestamp()
         if at % 30 > 27:  # avoid a code that expires in flight
             wait = 30 - at % 30 + 0.5
@@ -140,5 +140,5 @@ class TokenManager:
 
 
 def default_manager(state_dir: Path) -> TokenManager:
-    from .secrets import Keychain
-    return TokenManager(Keychain(), http_post, state_dir)
+    from .secrets import default_secrets
+    return TokenManager(default_secrets(state_dir), http_post, state_dir)

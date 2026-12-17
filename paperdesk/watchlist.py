@@ -54,7 +54,13 @@ def assess(symbol: str, bars: list[dict], nifty: list[dict], quote: dict | None,
                or_low=now["low"], atr_pct=round(true_range / now["close"] * 100, 2),
                value_cr=round((now.get("volume") or 0) * now["close"] / 1e7, 1),
                vs_nifty=round(((now["close"] / now["open"]) - (index["close"] / index["open"])) * 100, 2))
-    if out["rvol"] < RULES["min_rvol"]:
+    # Collector 1-minute volume can under-count (missed ticks, first-bar baseline),
+    # so fallback-built candles get a relaxed relative-volume bar and a flag; the
+    # traded-value floor below still applies in full, so an illiquid name cannot
+    # sneak onto the list through the fallback.
+    out["fallback_1m"] = bool(now.get("fallback_1m"))
+    min_rvol = RULES["min_rvol"] / 2 if out["fallback_1m"] else RULES["min_rvol"]
+    if out["rvol"] < min_rvol:
         why.append(f"volume only {out['rvol']}x its usual opening")
     if out["atr_pct"] < RULES["min_atr_pct"]:
         why.append(f"ATR {out['atr_pct']}% is too quiet")
