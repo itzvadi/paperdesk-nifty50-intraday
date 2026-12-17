@@ -26,7 +26,13 @@ no_entry_after = "14:45"
 index_token = 40000001         # NIFTY 50 on INDmoney (Kite: 256265)
 square_off = "15:15"           # every position is closed by then; nothing is held overnight
 max_quote_age_seconds = 180
-holidays = ["2026-12-25"]  # NSE trading holidays (YYYY-MM-DD); no entries or fills. Check against the NSE circular.
+holidays = [
+  "2026-12-25",
+  # 2027 weekday closures, tentative until the NSE circular confirms them;
+  # lunar dates (Id-ul-Fitr, Bakri Id, Muharram) may shift by a day.
+  "2027-01-26", "2027-03-10", "2027-03-22", "2027-03-26", "2027-04-14",
+  "2027-04-15", "2027-04-19", "2027-05-17", "2027-06-16", "2027-10-29",
+]  # NSE trading holidays (YYYY-MM-DD); no entries or fills. Check against the NSE circular.
 
 [fills]
 # Buys fill at best ask, sells at best bid, then this much worse again.

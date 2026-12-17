@@ -250,8 +250,25 @@ class Desk:
         return {**json.loads(r["data"]), "built_at": r["built_at"], "builds": r["builds"]} if r else None
 
     def _bars(self, token) -> list[dict]:
-        return [dict(r) for r in self.db.execute(
-            "SELECT ts, open, high, low, close, volume FROM candles WHERE token=? AND interval='15minute' ORDER BY ts", (token,))]
+        bars = [dict(r) for r in self.db.execute(
+            "SELECT ts, open, high, low, close, volume FROM candles "
+            "WHERE token=? AND interval='15minute' ORDER BY ts", (token,))]
+        today = self.now().date().isoformat()
+        if not any(b["ts"][:16] == f"{today}T09:15" for b in bars):
+            # The collector stores 1-minute bars; aggregate today's opening quarter
+            # so the 09:31 watchlist does not depend on a just-in-time history sync.
+            minute = [dict(r) for r in self.db.execute(
+                "SELECT ts, open, high, low, close, volume FROM candles "
+                "WHERE token=? AND interval='1minute' AND ts>=? AND ts<? ORDER BY ts",
+                (token, f"{today}T09:15", f"{today}T09:30"))]
+            if len(minute) >= 10 and minute[0]["ts"][11:16] == "09:15":
+                bars.append({"ts": minute[0]["ts"], "open": minute[0]["open"],
+                             "high": max(b["high"] for b in minute),
+                             "low": min(b["low"] for b in minute),
+                             "close": minute[-1]["close"],
+                             "volume": sum(b["volume"] or 0 for b in minute)})
+                bars.sort(key=lambda b: b["ts"])
+        return bars
 
     def build_watchlist(self) -> dict:
         """Once after 09:30, one refresh after 10:30, otherwise frozen."""
@@ -261,7 +278,7 @@ class Desk:
             raise ValueError(f"the opening range is not complete before {rules['build_after']}")
         if have and (have["builds"] > 1 or clock < rules["refresh_after"] or have["built_at"][11:16] >= rules["refresh_after"]):
             raise ValueError(f"the watchlist is frozen (built {have['built_at'][11:16]}; one refresh after {rules['refresh_after']})")
-        nifty, rows, missing = self._bars(self._index_token()), [], []
+        nifty, rows, missing, missing_today = self._bars(self._index_token()), [], [], 0
         for name in self.cfg["universe"]["equities"]:
             r = self.db.execute("SELECT data FROM quotes WHERE symbol=?", (f"NSE:{name}",)).fetchone()
             q = json.loads(r["data"]) if r else None
@@ -269,10 +286,19 @@ class Desk:
             if not bars:
                 missing.append({"symbol": name, "token": q.get("token") if q else None})
                 continue
+            if not any(b["ts"][:16] == f"{now.date().isoformat()}T09:15" for b in bars):
+                missing_today += 1
             fresh = q if not stale(q, now, self.cfg["market"]["max_quote_age_seconds"]) else None
             rows.append(selection.assess(name, bars, nifty, fresh, now.date()))
         if not rows:
             raise ValueError("no 15-minute history stored; quote all stocks, then fetch their histories")
+        index_missing = not any(b["ts"][:16] == f"{now.date().isoformat()}T09:15" for b in nifty)
+        if index_missing or missing_today > len(rows) / 2:
+            # Today's opening candle has not landed for most names (history sync or
+            # collector lag). Do not freeze an empty list; the next cycle retries.
+            raise ValueError(
+                f"today's 09:15 candle missing for {missing_today}/{len(rows)} assessed names; "
+                "run history-sync --days 1 and retry")
         data = {"list": selection.select(rows), "assessed": len(rows), "missing": missing,
                 "rejected": sorted((r for r in rows if not r["passes"]), key=lambda r: -r["rvol"])}
         with self.db:

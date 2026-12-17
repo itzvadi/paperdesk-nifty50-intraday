@@ -56,7 +56,8 @@ A minimal weekday schedule is:
 # History before the open, collector for the session, one deterministic cycle a minute.
 0 9 * * 1-5 cd /path/to/paperdesk && .venv/bin/paperdesk history-sync
 5 9 * * 1-5 cd /path/to/paperdesk && .venv/bin/paperdesk collect --until 15:35
-31-59 9 * * 1-5 cd /path/to/paperdesk && .venv/bin/paperdesk auto --approve-paper
+31 9 * * 1-5 cd /path/to/paperdesk && .venv/bin/paperdesk history-sync --days 1
+32-59 9 * * 1-5 cd /path/to/paperdesk && .venv/bin/paperdesk auto --approve-paper
 * 10-15 * * 1-5 cd /path/to/paperdesk && .venv/bin/paperdesk auto --approve-paper
 40 15 * * 1-5 cd /path/to/paperdesk && .venv/bin/paperdesk funnel
 ```
@@ -103,8 +104,8 @@ And every minute from 09:31 to 15:20 IST (or install the launchd jobs below):
 .venv/bin/paperdesk funnel                  # after the close: why it traded or did not
 ```
 
-To make it weekday-automatic, install the three launchd templates in `docs/launchd/`
-(history 09:00, collector 09:05, auto every minute with a session-time gate). Replace
+To make it weekday-automatic, install the four launchd templates in `docs/launchd/`
+(history 09:00, collector 09:05, opening history-sync 09:31, auto every minute with a session-time gate). Replace
 `__PAPERDESK_DIR__` with the absolute checkout path first:
 
 ```bash
@@ -118,3 +119,10 @@ launchctl list | grep paperdesk
 The Mac must still be awake and online for the session (`caffeinate -dims`, lid open or
 clamshell on power). launchd cannot run jobs while the Mac is asleep; a slept-through
 09:31 is an operations failure the funnel will show as missing history/stale quotes.
+
+The 09:00 history sync cannot contain today's 09:15 candle, and the collector stores
+1-minute bars only. Two safeguards cover the 09:31 watchlist build: a
+`history-sync --days 1` run just after 09:30, and aggregation of the collector's
+09:15-09:29 1-minute bars into the opening 15-minute candle. If today's candle is
+still missing for most assessed names, the build refuses to freeze an empty list and
+the next minute's cycle retries.

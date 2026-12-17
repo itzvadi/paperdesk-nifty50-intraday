@@ -146,3 +146,38 @@ def test_a_halt_rejection_does_not_use_up_the_days_attempt(orb, clock):
     orb.resume()
     retried = auto_cycle(orb)
     assert retried["submitted"][0]["status"] == "filled"
+
+
+def test_watchlist_build_retries_instead_of_freezing_empty_when_today_missing(orb, clock):
+    from tests.test_watchlist import history, store
+    # History without today's 09:15 candle (09:00 sync + no collector bars yet).
+    bars = [b for b in history(daily_range=32) if not b["ts"].startswith("2026-12-01")]
+    store(orb, clock, bars=bars)
+    orb.db.execute("DELETE FROM candles WHERE ts LIKE '2026-12-01%'")
+    orb.db.commit()
+    with pytest.raises(ValueError, match="09:15 candle missing"):
+        orb.build_watchlist()
+    assert orb.watchlist() is None  # nothing frozen; next cycle can retry
+    store(orb, clock)  # opening candle lands
+    assert [r["symbol"] for r in orb.build_watchlist()["list"]] == ["INFY"]
+
+
+def test_opening_candle_built_from_collector_1minute_bars(orb, clock):
+    from tests.test_watchlist import NIFTY, history, store
+    bars = [b for b in history(daily_range=32) if not b["ts"].startswith("2026-12-01")]
+    store(orb, clock, bars=bars)
+    # Collector 1-minute bars 09:15-09:29 aggregating to O1000 H1004 L999 C1003, vol 300k.
+    rows = []
+    for minute in range(15, 30):
+        rows.append((408065, "1minute", f"2026-12-01T09:{minute:02d}:00+05:30",
+                     1000 if minute == 15 else 1001, 1004 if minute == 20 else 1002,
+                     999 if minute == 18 else 1000, 1003 if minute == 29 else 1001, 20_000))
+    # NIFTY opening candle from 1-minute bars too.
+    nifty_today = [b for b in NIFTY if b["ts"].startswith("2026-12-01")][0]
+    for minute in range(15, 30):
+        rows.append((256265, "1minute", f"2026-12-01T09:{minute:02d}:00+05:30",
+                     nifty_today["open"], nifty_today["high"], nifty_today["low"],
+                     nifty_today["close"], 0))
+    orb.db.execute("DELETE FROM candles WHERE interval='15minute' AND ts LIKE '2026-12-01%'")
+    orb.put_candles(rows)
+    assert [r["symbol"] for r in orb.build_watchlist()["list"]] == ["INFY"]
