@@ -55,13 +55,16 @@ def assess(symbol: str, bars: list[dict], nifty: list[dict], quote: dict | None,
                value_cr=round((now.get("volume") or 0) * now["close"] / 1e7, 1),
                vs_nifty=round(((now["close"] / now["open"]) - (index["close"] / index["open"])) * 100, 2))
     # Collector 1-minute volume can under-count (missed ticks, first-bar baseline),
-    # so on fallback-built candles the volume-derived filters are flagged, not applied.
+    # so fallback-built candles get a relaxed relative-volume bar and a flag; the
+    # traded-value floor below still applies in full, so an illiquid name cannot
+    # sneak onto the list through the fallback.
     out["fallback_1m"] = bool(now.get("fallback_1m"))
-    if out["rvol"] < RULES["min_rvol"] and not out["fallback_1m"]:
+    min_rvol = RULES["min_rvol"] / 2 if out["fallback_1m"] else RULES["min_rvol"]
+    if out["rvol"] < min_rvol:
         why.append(f"volume only {out['rvol']}x its usual opening")
     if out["atr_pct"] < RULES["min_atr_pct"]:
         why.append(f"ATR {out['atr_pct']}% is too quiet")
-    if out["value_cr"] < RULES["min_value_cr"] and not out["fallback_1m"]:
+    if out["value_cr"] < RULES["min_value_cr"]:
         why.append(f"traded value {out['value_cr']} cr is too small")
     if quote and quote.get("book") == "last":
         out["spread_pct"] = None  # no order book yet (bid = ask = last): the engine checks the spread at entry

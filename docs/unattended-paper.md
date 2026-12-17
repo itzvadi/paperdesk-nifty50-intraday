@@ -132,10 +132,11 @@ Only install the four `docs/launchd/` templates. The legacy
 collectors will run.
 
 When the opening candle is built from collector 1-minute bars (fallback), the name is
-flagged `fallback_1m` in the watchlist and funnel, and the volume-derived filters
-(relative volume, traded value) are not applied to it, because collector volume can
-under-count. Compare fallback volume against history-sync volume on a past day before
-trusting it as a filter again.
+flagged `fallback_1m` in the watchlist and funnel. Because collector volume can
+under-count, its relative-volume bar is halved, but the traded-value floor still
+applies in full, so an illiquid name cannot sneak onto the list through the fallback.
+Compare fallback volume against history-sync volume on a past day before tightening
+or loosening this further.
 
 If a closed trade is waiting for `paperdesk review`, entries are refused and both
 `paperdesk auto` and `paperdesk funnel` say so explicitly (`review_block`).

@@ -189,7 +189,7 @@ def test_fallback_volume_is_flagged_and_not_filtered(orb, clock):
     store(orb, clock, bars=bars)
     rows = [(408065, "1minute", f"2026-12-01T09:{m:02d}:00+05:30",
              1000 if m == 15 else 1001, 1004 if m == 20 else 1002,
-             999 if m == 18 else 1000, 1003 if m == 29 else 1001, 100) for m in range(15, 30)]
+             999 if m == 18 else 1000, 1003 if m == 29 else 1001, 10_000) for m in range(15, 30)]
     nifty_today = [b for b in NIFTY if b["ts"].startswith("2026-12-01")][0]
     rows += [(256265, "1minute", f"2026-12-01T09:{m:02d}:00+05:30",
               nifty_today["open"], nifty_today["high"], nifty_today["low"], nifty_today["close"], 0)
@@ -197,7 +197,7 @@ def test_fallback_volume_is_flagged_and_not_filtered(orb, clock):
     orb.db.execute("DELETE FROM candles WHERE interval='15minute' AND ts LIKE '2026-12-01%'")
     orb.put_candles(rows)
     out = auto_cycle(orb)
-    # Volume is tiny (fallback under-count) yet the name is listed and flagged.
+    # Fallback-built candle: listed and flagged, traded-value floor still met.
     assert out["watchlist"] == ["INFY"]
     assert out["funnel"]["fallback_1m"] == ["INFY"]
 
@@ -213,3 +213,22 @@ def test_pending_review_block_is_visible_in_auto_and_funnel(orb, clock):
     assert any("paperdesk review" in str(b) for b in out["blocked"])
     assert out["funnel"]["pending_review"]
     assert "paperdesk review" in out["funnel"]["review_block"]
+
+
+def test_illiquid_fallback_name_does_not_make_the_list(orb, clock):
+    from tests.test_watchlist import NIFTY, history, store
+    bars = [b for b in history(daily_range=32) if not b["ts"].startswith("2026-12-01")]
+    store(orb, clock, bars=bars)
+    # ~1,500 shares in the first 15 minutes: traded value far below the floor.
+    rows = [(408065, "1minute", f"2026-12-01T09:{m:02d}:00+05:30",
+             1000 if m == 15 else 1001, 1004 if m == 20 else 1002,
+             999 if m == 18 else 1000, 1003 if m == 29 else 1001, 100) for m in range(15, 30)]
+    nifty_today = [b for b in NIFTY if b["ts"].startswith("2026-12-01")][0]
+    rows += [(256265, "1minute", f"2026-12-01T09:{m:02d}:00+05:30",
+              nifty_today["open"], nifty_today["high"], nifty_today["low"], nifty_today["close"], 0)
+             for m in range(15, 30)]
+    orb.db.execute("DELETE FROM candles WHERE interval='15minute' AND ts LIKE '2026-12-01%'")
+    orb.put_candles(rows)
+    out = auto_cycle(orb)
+    assert out["watchlist"] == []
+    assert out["funnel"]["watchlist_rejection_reasons"].get("traded_value") == 1
