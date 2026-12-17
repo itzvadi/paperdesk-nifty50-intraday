@@ -30,6 +30,11 @@ operator may explicitly choose:
 That approves the simulated ticket immediately, after the engine rechecks every rule at
 the current price. Do not carry this flag into any future real-order workflow.
 
+The runner cites every required lesson verbatim in its decision. That is an audit
+acknowledgement, not discretionary judgement: `orb15` entry, stop, target and sizing are
+deterministic, so there is no discretion for a lesson to change. A lesson that should
+change behaviour must become a reviewed rule or playbook change.
+
 ## Linux runner
 
 On Linux the data directory defaults to `$XDG_DATA_HOME/paperdesk` (or

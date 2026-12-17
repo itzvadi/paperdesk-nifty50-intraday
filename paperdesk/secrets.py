@@ -53,12 +53,15 @@ class EnvFileSecrets:
 
     def _write(self, values: dict) -> None:
         self.path.parent.mkdir(parents=True, exist_ok=True)
-        fd = os.open(self.path, os.O_WRONLY | os.O_CREAT | os.O_TRUNC, 0o600)
+        tmp = self.path.with_name(f".{self.path.name}.tmp-{os.getpid()}")
+        fd = os.open(tmp, os.O_WRONLY | os.O_CREAT | os.O_TRUNC, 0o600)
         try:
             os.fchmod(fd, 0o600)
             os.write(fd, json.dumps(values).encode())
+            os.fsync(fd)
         finally:
             os.close(fd)
+        os.replace(tmp, self.path)  # atomic: a reader never sees a half-written file
 
     def get(self, service: str) -> str | None:
         return self.environ.get(env_name(service)) or self._file_values().get(service)
@@ -78,8 +81,25 @@ class EnvFileSecrets:
             self.path.unlink(missing_ok=True)
 
 
+class LayeredSecrets:
+    """Env/file values override only the keys they set; the fallback keeps the rest."""
+
+    def __init__(self, primary, fallback):
+        self.primary, self.fallback = primary, fallback
+
+    def get(self, service: str) -> str | None:
+        return self.primary.get(service) or self.fallback.get(service)
+
+    def set(self, service: str, value: str) -> None:
+        self.primary.set(service, value)
+
+    def delete(self, service: str) -> None:
+        self.primary.delete(service)
+        self.fallback.delete(service)
+
+
 def default_secrets(state_dir):
-    """Keychain on macOS unless env secrets are supplied; env/file store elsewhere."""
-    if sys.platform == "darwin" and not any(k.startswith("PAPERDESK_SECRET_") for k in os.environ):
-        return Keychain()
+    """Keychain on macOS, with any set PAPERDESK_SECRET_* vars overriding only those keys."""
+    if sys.platform == "darwin":
+        return LayeredSecrets(EnvFileSecrets(state_dir), Keychain())
     return EnvFileSecrets(state_dir)

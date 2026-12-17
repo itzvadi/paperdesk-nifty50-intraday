@@ -77,3 +77,60 @@ def test_env_secrets_and_private_token_cache(tmp_path):
     assert stat.S_IMODE(os.stat(tmp_path / "secrets.json").st_mode) == 0o600
     store_.delete("paperdesk-indmoney-token")
     assert store_.get("paperdesk-indmoney-token") is None
+
+
+@pytest.mark.parametrize("reason,label", [
+    ("chasing: 2.50 beyond the 1004 break is over 0.25R of the list's stop", "chase_limit"),
+    ("charges 1.20 a share are too large against a stop of 4.00", "charges"),
+    ("stop 1.40% from the break is outside 0.3-1.0%", "stop_distance"),
+    ("reward:risk after charges is below 1.5", "reward_risk_after_charges"),
+])
+def test_funnel_reason_labels(reason, label):
+    from paperdesk.runner import _category
+    assert _category(reason) == label
+
+
+def test_a_rejected_break_is_not_retried_next_minute(orb, clock):
+    auto_cycle(orb)  # build watchlist
+    # Break has run too far: rejected for chasing.
+    orb.ingest({"data": {"NSE:INFY": equity_quote(clock, 1006.4, 1006.5)}})
+    first = auto_cycle(orb)
+    assert first["submitted"][0]["status"] == "rejected"
+    assert "chasing" in first["submitted"][0]["reasons"][0]
+    # Price comes back inside the chase limit; still no second attempt today.
+    break_quote(orb, clock)
+    second = auto_cycle(orb)
+    assert second["submitted"] == []
+    assert second["waiting"][0]["reason"] == "already attempted today"
+    assert second["funnel"]["entry_rejection_reasons"] == {"chase_limit": 1}
+
+
+def test_funnel_expires_stale_pending_tickets(orb, clock):
+    orb.cfg["approval"] = {"required": True, "timeout_minutes": 5}
+    auto_cycle(orb)
+    break_quote(orb, clock)
+    assert auto_cycle(orb)["submitted"][0]["status"] == "pending"
+    clock.now = clock.now.replace(minute=45)  # 14 minutes later, past the 5-minute window
+    out = funnel(orb)
+    assert out["tickets"] == {"expired": 1}
+
+
+def test_layered_secrets_override_only_set_keys(tmp_path):
+    from paperdesk.secrets import LayeredSecrets
+
+    class Fake:
+        def __init__(self, values):
+            self.values = dict(values)
+
+        def get(self, service):
+            return self.values.get(service)
+
+        def set(self, service, value):
+            self.values[service] = value
+
+        def delete(self, service):
+            self.values.pop(service, None)
+
+    layered = LayeredSecrets(Fake({"a": "env"}), Fake({"a": "keychain", "b": "keychain"}))
+    assert layered.get("a") == "env"
+    assert layered.get("b") == "keychain"

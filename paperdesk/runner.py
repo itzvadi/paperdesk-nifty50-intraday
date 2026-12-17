@@ -22,12 +22,13 @@ def _category(reason: str) -> str:
         ("spread", "spread"),
         ("no direction", "no_direction"),
         ("nifty", "relative_strength"),
-        ("stop", "stop_distance"),
-        ("not broken", "range_not_broken"),
+        # Chase and charges reasons mention the stop; they must win over stop_distance.
         ("chasing", "chase_limit"),
-        ("real order book", "no_real_book"),
         ("reward:risk", "reward_risk_after_charges"),
         ("charges", "charges"),
+        ("stop", "stop_distance"),
+        ("not broken", "range_not_broken"),
+        ("real order book", "no_real_book"),
         ("stale quote", "stale_quote"),
         ("no quote", "missing_quote"),
         ("review the closed", "unreviewed_trade"),
@@ -40,6 +41,7 @@ def _category(reason: str) -> str:
 
 def funnel(desk, day: str | None = None) -> dict:
     """Why today did or did not produce a paper trade, counted at every gate."""
+    desk._expire_old()  # a missed approval is an operations failure, not a pending ticket forever
     day = day or desk.now().date().isoformat()
     row = desk.db.execute("SELECT data, built_at, builds FROM watchlists WHERE day=?", (day,)).fetchone()
     watch = json.loads(row["data"]) if row else None
@@ -88,6 +90,14 @@ def _already_attempted(desk, symbol: str) -> bool:
     for row in desk.db.execute("SELECT decision FROM tickets WHERE created>=?", (day,)):
         if json.loads(row["decision"]).get("symbol") == f"NSE:{symbol}":
             return True
+    # A rejected break is still today's one attempt: retrying every minute would break
+    # that rule and double-count the rejection in the funnel.
+    for row in desk.db.execute("SELECT payload, results FROM decisions WHERE ts>=?", (day,)):
+        payload = json.loads(row["payload"])
+        results = json.loads(row["results"] or "[]")
+        for decision, result in zip(payload.get("decisions", []), results):
+            if decision.get("symbol") == f"NSE:{symbol}" and result.get("status") == "rejected":
+                return True
     return False
 
 
@@ -107,12 +117,18 @@ def _ensure_watchlist(desk) -> tuple[dict | None, str | None]:
         return have, str(e)
 
 
-def auto_cycle(desk, approve_paper: bool = False) -> dict:
+def _auto_cycle(desk, approve_paper: bool = False) -> dict:
     """Run one unattended paper cycle. Safe to call every minute from cron/systemd.
 
     Approval remains the default when the config requires it. ``approve_paper`` is an
     explicit paper-only choice by the operator; every engine rule is still rechecked
     at approval time, and there is still no path to a broker.
+
+    Lessons: the runner cites every required lesson verbatim in the decision. That is
+    an audit acknowledgement, not a claim of discretionary judgement: orb15 entry,
+    stop, target and sizing are deterministic, so there is no discretion for a lesson
+    to change. A lesson that should change behaviour must become a rule or a playbook
+    change, reviewed by a human, not a silent runner judgement.
     """
     now = desk.now()
     out = {"time": now.isoformat(timespec="seconds"), "marks": desk.mark(), "watchlist": [],
@@ -166,3 +182,9 @@ def auto_cycle(desk, approve_paper: bool = False) -> dict:
         out["submitted"].append({"symbol": symbol, **result})
     out["funnel"] = funnel(desk)
     return out
+
+
+def auto_cycle(desk, approve_paper: bool = False) -> dict:
+    """One cycle under the desk lock, so overlapping cron runs cannot both ticket a break."""
+    with desk.lock():
+        return _auto_cycle(desk, approve_paper=approve_paper)
