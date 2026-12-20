@@ -15,9 +15,8 @@ def at(day, hh, mm):
     return datetime(2026, 12, day, hh, mm, tzinfo=IST)
 
 
-@pytest.fixture
-def held(desk, clock):
-    """A long INFY paper position opened at 11:00 with stop ~990 and target ~1020; the clock is then 15:10."""
+def open_long(desk, clock):
+    """Open a long INFY paper position at the clock's current time, stop ~990 and target ~1020."""
     desk.cfg["selection"] = {"only_setup": None}
     q = equity_quote(clock, 999.9, 1000.0)
     q["instrument_token"] = TOKEN
@@ -28,6 +27,12 @@ def held(desk, clock):
     assert out[0]["status"] == "filled", out
     desk.db.execute("UPDATE quotes SET data=json_set(data,'$.token',?) WHERE symbol=?", (TOKEN, INFY))
     desk.db.commit()
+
+
+@pytest.fixture
+def held(desk, clock):
+    """A long INFY paper position opened at 11:00 with stop ~990 and target ~1020; the clock is then 15:10."""
+    open_long(desk, clock)
     clock.now = at(1, 15, 10)
     return desk
 
@@ -172,3 +177,28 @@ def test_an_unfinished_bar_does_not_hide_an_earlier_finished_touch(held, clock):
     bars(held, ("1minute", at(1, 12, 0), 995, 996, 985, 986),     # finished at 12:01: the stop
          ("15minute", at(1, 12, 0), 1005, 1025, 1004, 1024))      # unfinished at 12:10: would have been the target
     assert result(held, clock, at(1, 12, 10)) == ("closed", "stop")
+
+
+# ---- the entry time keeps its sub-second part: a candle that started before the actual entry is not evidence
+
+def test_a_candle_starting_fractionally_before_a_half_second_entry_cannot_close_the_position(desk, clock):
+    clock.now = at(1, 12, 0).replace(microsecond=500_000)
+    open_long(desk, clock)
+    assert desk.db.execute("SELECT opened_at FROM positions").fetchone()[0].endswith("12:00:00.500000+05:30")
+    bars(desk, ("1minute", at(1, 12, 0), 995, 996, 985, 986))  # 12:00:00-12:01:00 began half a second before the entry
+    assert result(desk, clock, at(1, 12, 5))[0] == "open"
+
+
+def test_the_next_candle_after_a_half_second_entry_does_close_it(desk, clock):
+    clock.now = at(1, 12, 0).replace(microsecond=500_000)
+    open_long(desk, clock)
+    bars(desk, ("1minute", at(1, 12, 0), 995, 996, 985, 986),   # before the entry: ignored
+         ("1minute", at(1, 12, 1), 995, 996, 985, 986))         # the first whole bar after it: counts
+    assert result(desk, clock, at(1, 12, 5)) == ("closed", "stop")
+
+
+def test_a_candle_starting_exactly_at_a_whole_second_entry_still_counts(desk, clock):
+    clock.now = at(1, 12, 0)
+    open_long(desk, clock)
+    bars(desk, ("1minute", at(1, 12, 0), 995, 996, 985, 986))
+    assert result(desk, clock, at(1, 12, 5)) == ("closed", "stop")  # start == entry is allowed, as before

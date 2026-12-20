@@ -583,7 +583,8 @@ class Desk:
         for b in self.db.execute(
                 f"SELECT open, high, low FROM candles WHERE token=? AND interval IN {BAR_INTERVALS} "
                 f"AND {start} >= ? AND {start} + {span} <= ? AND {start} + {span} <= ? ORDER BY {start} + {span}, {span}",
-                (token, int(opened.timestamp()), int(cutoff.timestamp()), int(self.now().timestamp()))):
+                # opened keeps its microseconds: truncating it would admit a candle that began just before the real entry
+                (token, opened.timestamp(), int(cutoff.timestamp()), int(self.now().timestamp()))):
             touched_stop = b["low"] <= p["stop"] if sign > 0 else b["high"] >= p["stop"]
             if touched_stop:
                 worse = min if sign > 0 else max
