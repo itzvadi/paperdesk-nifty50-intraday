@@ -100,3 +100,47 @@ It lives inside the day's watchlist record (`rvol`). The 10:30 refresh keeps the
 
 Builds made before this was stored have no `rvol` record, and a day refreshed before this change has already lost its first build, so neither
 can be reconstructed; the command says so rather than guessing.
+
+## Universe coverage, execution diagnostics and precision (diagnostics and data integrity; no rule or threshold changed)
+
+**Universe coverage.** Each build records `coverage`: `expected` (distinct symbols in the configured universe; a duplicate cannot inflate it), `gaps` (names that cannot
+be traded today), `usable` (= `expected` - `gaps`), `coverage_pct` (= `usable` / `expected`), `missing` (each gap with its reason) and `by_reason`. Reasons: `no_quote_or_token`,
+`no_candles`, `missing_today_candle` (today's 09:15 candle absent), `short_history` (fewer than 10 earlier sessions: a recent listing, excluded, never silently counted as a rejection), `stale_quote` (a token and history exist, but the quote is older than
+`max_quote_age_seconds`, so there is nothing current to assess; it is never listed and not usable). A name with several problems is one gap under the first reason that applies, in the order above.
+A fresh quote is fresh whatever its book: a `book='last'` quote (collector, no order book yet) counts as usable, and only its age decides.
+`assessed` is the number of names that ran through the filters; it includes names refused for a missing candle or short history, so it is **not** the coverage figure.
+`config.toml [selection] min_coverage_pct = 100` is the policy: the whole configured universe must be usable before a watchlist is frozen. Below it the build raises (naming the missing symbols and
+reasons), nothing is stored or tradable, and the runner retries every cycle, so a history-sync or collector delay clears itself while a partial list can never be traded. The comparison is exact integer
+arithmetic (`usable * 100 < policy * expected`), not a float. The NIFTY check is independent of this policy: a missing NIFTY 09:15 candle blocks the build even when every equity is available, and
+so does the older "more than half of the assessed names lack today's candle" check. Without the `min_coverage_pct` key (tests, other configs) coverage is still recorded but not enforced.
+If coverage is not complete by 11:30 the desk simply does not trade that day.
+
+**Execution rejections.** A refused entry is not counted by a separate counter: it is derived, read-only, from the durable audit rows that already record it
+(`paperdesk.runner.execution_events`). One refusal is one row, so it is counted once however many times the funnel is read, from however many processes or restarts.
+  * `decisions`: an `open` decision whose stored result is `rejected` (refused at submission, or at the approval ticket's dry run). Symbol from the stored payload, reason from the stored result, time = the decision's time.
+  * `tickets`: status `rejected` (refused when approved) or `expired` (timed out); time = when it was decided. A timeout stores the result `approval window passed`; older timeouts that stored no text are read the same way.
+  A decision that went to a ticket records `pending`, not `rejected`, so the same entry is never counted from both sources.
+
+Categories come from the engine's own wording: `no_real_book`, `stale_quote`, `no_quote`, `spread_rejection`, `traded_value_rejection`, `daily_loss_limit`, `weekly_loss_limit`,
+`position_limit`, `unreviewed_trade`, `invalid_stop`, `invalid_levels`, `chase_limit`, `halted`, `market_closed`, `approval_expired`, `other_rejection`.
+`paperdesk funnel` -> `signals.execution_blocks` has them (with `by_symbol` last time and reason); `signals.classes` separates market inactivity (valid quote, range not broken),
+feed problems (`blocked`: stale or missing quote) and execution blocks. The older `entry_rejection_reasons` labels are unchanged. The persistent `signal_counts` counters now hold
+runner observations only (valid quotes, breakouts, feed blocks).
+
+**Transaction boundaries (paper desk, SQLite in WAL mode, one connection per process).**
+  * `submit`: the `decisions` row is inserted and committed first. Each entry is then booked in its own transaction (`positions` insert). The batch's `results` are written afterwards, alone, in one
+    transaction. There is no diagnostic write anywhere in this path. Known gap, deliberately not restructured here: the fill commits before the `results` write, so anything that stops the batch in between leaves a
+    committed position and the request payload but `results` still `[]`. That includes a process failure (crash, kill, power loss) and also an unexpected exception raised in the same call after a
+    position commits and before the `results` UPDATE (for example a later decision in a multi-decision batch raising something other than a refusal, or a database error on that UPDATE). In both cases the
+    position is durable and the audit row records the request but not its outcome; `execution_events` then cannot see a refusal in that batch, and the runner will not retry, because it sees the position.
+  * `approve`: after the entry checks, the position insert and `UPDATE tickets SET status='filled' ... WHERE id=? AND status='pending'` are one transaction and the update must change exactly one row.
+    If it changes none (a timeout or decline won), the position insert is rolled back and the ticket keeps the winner's status and result. For a position opened through a ticket, the position exists if and only if that ticket is `filled`. (With approval off, `submit` books positions directly and there is no ticket.)
+  * Every other ticket decision (`rejected`, `expired`, `declined`) is one guarded `UPDATE ... WHERE id=? AND status='pending'`; a decision that loses a race changes nothing, so one stable final outcome remains
+    whichever process wins. Timeouts (`_expire_old`) are a single guarded statement.
+  * Runner observation counters (`count_signal`) are separate, best-effort commits made before any order action. If one fails, that cycle stops before submitting anything and the next cycle retries.
+
+**Breakout observations vs unique breakouts.** `signals.breakout` (= `breakout_observations`) counts polling cycles that saw price through the range. A name refused for a
+desk-side reason (no real order book, halt, loss limit) is retried each minute, so one breakout can be observed many times. `unique_breakouts` is the number of distinct names that broke out.
+
+**Precision.** Every pass/fail threshold (RVOL, ATR %, traded value, spread, stop distance) is compared on the full-precision value; rounding is for display and ranking only.
+Previously 1.496x displayed as "1.5x" and passed. `rvol_diag.checks` lists each measured raw value against its threshold. The NIFTY-strength sign test is not a threshold and keeps its 2-decimal behaviour.

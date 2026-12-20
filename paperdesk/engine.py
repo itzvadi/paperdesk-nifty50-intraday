@@ -4,6 +4,7 @@ import json
 import math
 import re
 import sqlite3
+from collections import Counter
 from contextlib import contextmanager
 from datetime import datetime, time, timedelta, timezone
 from pathlib import Path
@@ -43,6 +44,29 @@ CREATE TABLE IF NOT EXISTS signal_counts(day TEXT, symbol TEXT, kind TEXT, n INT
 
 class Reject(Exception):
     pass
+
+
+class TicketAlreadyDecided(Exception):
+    """The ticket left 'pending' (approved, rejected, declined or timed out) before this decision could be recorded."""
+
+
+# Order matters: the first needle found wins. Needles are the engine's own Reject wording.
+_EXECUTION_CATEGORIES = [
+    ("no real order book", "no_real_book"), ("stale quote", "stale_quote"), ("no quote for", "no_quote"),
+    ("halted", "halted"), ("market closed", "market_closed"), ("approval window", "approval_expired"),
+    ("review the closed", "unreviewed_trade"), ("daily loss limit", "daily_loss_limit"),
+    ("weekly loss limit", "weekly_loss_limit"), ("open positions", "position_limit"),
+    ("entries per day", "position_limit"), ("entries already today", "position_limit"),
+    ("traded value", "traded_value_rejection"), ("illiquid", "spread_rejection"), ("spread", "spread_rejection"),
+    ("chasing", "chase_limit"), ("wrong side", "invalid_stop"), ("uses the list's levels", "invalid_levels"),
+    ("reward:risk", "invalid_levels"), ("charges", "invalid_levels"),
+]
+
+
+def execution_category(reason: str) -> str:
+    """Structured category of one engine rejection reason (what blocked an entry, not why a stock was listed)."""
+    text = reason.lower()
+    return next((label for needle, label in _EXECUTION_CATEGORIES if needle in text), "other_rejection")
 
 
 def _t(hhmm: str) -> time:
@@ -282,21 +306,28 @@ class Desk:
         if have and (have["builds"] > 1 or clock < rules["refresh_after"] or have["built_at"][11:16] >= rules["refresh_after"]):
             raise ValueError(f"the watchlist is frozen (built {have['built_at'][11:16]}; one refresh after {rules['refresh_after']})")
         nifty, rows, missing, missing_today = self._bars(self._index_token()), [], [], 0
-        diag = {}
-        for name in self.cfg["universe"]["equities"]:
+        diag, gaps = {}, {}  # gaps: symbol -> why it could not be assessed (universe coverage, not a rejection)
+        universe = list(dict.fromkeys(self.cfg["universe"]["equities"]))  # one entry per symbol: a duplicate cannot inflate coverage
+        for name in universe:
             r = self.db.execute("SELECT data FROM quotes WHERE symbol=?", (f"NSE:{name}",)).fetchone()
             q = json.loads(r["data"]) if r else None
             bars = self._bars(q["token"]) if q and q.get("token") else []
             if not bars:
                 missing.append({"symbol": name, "token": q.get("token") if q else None})
+                gaps[name] = "no_candles" if q and q.get("token") else "no_quote_or_token"
                 diag[name] = {"date": now.date().isoformat(), "symbol": name, "source": None, "rvol": None,
                               "passes": False, "why_not": ["no candle history stored"]}
                 continue
             if not any(b["ts"][:16] == f"{now.date().isoformat()}T09:15" for b in bars):
                 missing_today += 1
+                gaps[name] = "missing_today_candle"
             fresh = q if not stale(q, now, self.cfg["market"]["max_quote_age_seconds"]) else None
             rows.append(selection.assess(name, bars, nifty, fresh, now.date()))
             diag[name] = rows[-1].pop("rvol_diag")
+            if name not in gaps and diag[name]["hist_sessions"] < selection.RULES["min_sessions"]:
+                gaps[name] = "short_history"  # a recent listing: excluded, never silently counted as a rejection
+            if name not in gaps and fresh is None:
+                gaps[name] = "stale_quote"  # has a token and history, but no current quote to assess against
         if not rows:
             raise ValueError("no 15-minute history stored; quote all stocks, then fetch their histories")
         index_missing = not any(b["ts"][:16] == f"{now.date().isoformat()}T09:15" for b in nifty)
@@ -306,7 +337,24 @@ class Desk:
             raise ValueError(
                 f"today's 09:15 candle missing for {missing_today}/{len(rows)} assessed names; "
                 "run history-sync --days 1 and retry")
-        data = {"list": selection.select(rows), "assessed": len(rows), "missing": missing,
+        policy = self.cfg.get("selection", {}).get("min_coverage_pct")
+        usable = len(universe) - len(gaps)  # names with today's candle, enough history and a quote token
+        # expected = configured symbols; gaps = those that cannot be traded today; usable = expected - gaps.
+        # assessed = names that ran through assess() (includes names refused for a missing candle or short history),
+        # so it is NOT the coverage figure.
+        coverage = {"expected": len(universe), "gaps": len(gaps), "usable": usable, "assessed": len(rows),
+                    "missing": [{"symbol": n, "reason": gaps[n]} for n in universe if n in gaps],
+                    "by_reason": dict(sorted(Counter(gaps.values()).items())),
+                    "coverage_pct": round(usable / len(universe) * 100, 1),
+                    "min_coverage_pct": policy, "enforced": policy is not None}
+        if policy is not None and usable * 100 < policy * len(universe):  # exact: no float rounding at the boundary
+            # Retried on the next cycle, so a recoverable delay (history sync, collector lag) never freezes a partial list.
+            shown = ", ".join(f"{m['symbol']}: {m['reason']}" for m in coverage["missing"][:10])
+            more = f" (+{len(gaps) - 10} more)" if len(gaps) > 10 else ""
+            raise ValueError(f"universe coverage {coverage['coverage_pct']}% is below {policy:g}% "
+                             f"({len(gaps)} of {len(universe)} names missing data: {shown}{more}); "
+                             "run history-sync --days 1 and retry")
+        data = {"list": selection.select(rows), "coverage": coverage, "assessed": len(rows), "missing": missing,
                 "rejected": sorted((r for r in rows if not r["passes"]), key=lambda r: -r["rvol"]),
                 "rvol": {"built_at": now.isoformat(), "rows": diag}}
         if have:  # the refresh must not erase what the first build saw
@@ -373,7 +421,13 @@ class Desk:
                          + " | ".join(f"L{x['id']} {x['lesson']}" for x in missing))
         return plan
 
-    def _open(self, d) -> dict:
+    def _open(self, d, ticket: int | None = None) -> dict:
+        """Run every entry check, then book the position.
+
+        With ``ticket`` (the approval path) the position insert and the ticket's move pending -> filled are ONE
+        transaction. The ticket transition is guarded (``WHERE id=? AND status='pending'``) and must change exactly
+        one row; if another process already decided the ticket (a timeout, a decline) the insert is rolled back and
+        TicketAlreadyDecided is raised, so a position can never exist for a ticket that is not 'filled'."""
         plan = self._prepare(d)
         legs, qty = plan["legs"], plan["qty"]
         entry_costs = self._costs(legs, qty, "entry")
@@ -386,8 +440,14 @@ class Desk:
                  self._value(legs, "entry"), plan["stop"], plan["target"], round(plan["risk"], 2),
                  round(plan["capital_used"], 2), entry_costs, d.rationale, d.invalidation,
                  self.now().isoformat()))
-        return {"status": "filled", "position_id": cur.lastrowid, "qty": qty, "entry": self._value(legs, "entry"),
-                "risk": round(plan["risk"], 2), "reasons": []}
+            out = {"status": "filled", "position_id": cur.lastrowid, "qty": qty, "entry": self._value(legs, "entry"),
+                   "risk": round(plan["risk"], 2), "reasons": []}
+            if ticket is not None:
+                moved = self.db.execute("UPDATE tickets SET status='filled', decided=?, result=? WHERE id=? AND status='pending'",
+                                        (self.now().isoformat(), json.dumps(out), ticket)).rowcount
+                if moved != 1:
+                    raise TicketAlreadyDecided(ticket)  # leaving the with-block rolls the position insert back
+        return out
 
     def _traded_value_cr(self, q) -> float:
         return q.get("volume", 0) * q.get("vwap", 0) / 1e7
@@ -591,6 +651,8 @@ class Desk:
                     results.append(self._open(d))
             except Reject as e:
                 results.append({"status": "rejected", "reasons": [str(e)]})
+        # The audit record of this batch's outcome is its own transaction. Diagnostics are derived from it later
+        # (runner.execution_events), so nothing here can be interrupted by, or interrupt, a counter write.
         with self.db:
             self.db.execute("UPDATE decisions SET results=? WHERE cycle_id=?", (json.dumps(results), batch.cycle_id))
         return results
@@ -607,10 +669,23 @@ class Desk:
                             "target": plan["target"], "risk": round(plan["risk"], 2)}}
 
     def _expire_old(self) -> None:
+        """Time out stale pending tickets. One guarded statement: a ticket that is no longer pending is untouched,
+        and the stored result makes the timeout distinguishable (and countable) from the ticket row alone."""
         cutoff = (self.now() - timedelta(minutes=self.cfg["approval"]["timeout_minutes"])).isoformat()
         with self.db:
-            self.db.execute("UPDATE tickets SET status='expired', decided=? WHERE status='pending' AND created<?",
-                            (self.now().isoformat(), cutoff))
+            self.db.execute("UPDATE tickets SET status='expired', decided=?, result='approval window passed' "
+                            "WHERE status='pending' AND created<?", (self.now().isoformat(), cutoff))
+
+    def count_signal(self, symbol: str, kind: str, detail: str = "") -> None:
+        """Persist one runner observation (valid quote, breakout, feed block) as a counter per (day, symbol, kind).
+        Observations only: entry refusals are not counted here, they are derived from the audit rows."""
+        now = self.now()
+        with self.db:
+            self.db.execute(
+                "INSERT INTO signal_counts(day, symbol, kind, n, last_ts, last_detail) VALUES(?,?,?,1,?,?) "
+                "ON CONFLICT(day, symbol, kind) DO UPDATE SET n=n+1, last_ts=excluded.last_ts, "
+                "last_detail=excluded.last_detail",
+                (now.date().isoformat(), symbol, kind, now.isoformat(timespec="seconds"), detail[:200]))
 
     def tickets(self, limit: int = 50) -> list[dict]:
         self._expire_old()
@@ -627,10 +702,20 @@ class Desk:
             raise ValueError(f"ticket {ticket} is already {r['status']}")
         return r
 
-    def _decide(self, ticket: int, status: str, result) -> None:
+    def _decide(self, ticket: int, status: str, result) -> bool:
+        """Move a ticket out of 'pending'. Returns False, and changes nothing, if it was no longer pending: a decision
+        that lost a race never overwrites the winner's status or result."""
+        text = result if isinstance(result, str) else json.dumps(result)
         with self.db:
-            self.db.execute("UPDATE tickets SET status=?, decided=?, result=? WHERE id=?",
-                            (status, self.now().isoformat(), result if isinstance(result, str) else json.dumps(result), ticket))
+            return self.db.execute("UPDATE tickets SET status=?, decided=?, result=? WHERE id=? AND status='pending'",
+                                   (status, self.now().isoformat(), text, ticket)).rowcount == 1
+
+    def _settled(self, ticket: int) -> dict:
+        """The ticket's recorded outcome (ours if we won the transition, the winner's if we did not)."""
+        r = self.db.execute("SELECT status, result FROM tickets WHERE id=?", (ticket,)).fetchone()
+        if r["status"] == "filled":
+            return {**json.loads(r["result"]), "ticket": ticket}
+        return {"status": r["status"], "ticket": ticket, "reasons": [r["result"]]}
 
     def approve(self, ticket: int) -> dict:
         """The user approved: run every rule again against the price now, then fill or reject."""
@@ -638,19 +723,23 @@ class Desk:
             r = self._pending(ticket)
             if datetime.fromisoformat(r["created"]) + timedelta(minutes=self.cfg["approval"]["timeout_minutes"]) < self.now():
                 self._decide(ticket, "expired", "approval window passed")
-                return {"status": "expired", "ticket": ticket, "reasons": ["approval window passed"]}
+                return self._settled(ticket)
+            decision = OpenEquity.model_validate_json(r["decision"])
             try:
-                out = self._open(OpenEquity.model_validate_json(r["decision"]))
+                out = self._open(decision, ticket=ticket)  # position + 'filled' ticket in one transaction
             except Reject as e:
                 self._decide(ticket, "rejected", str(e))
-                return {"status": "rejected", "ticket": ticket, "reasons": [str(e)]}
-            self._decide(ticket, "filled", out)
+                return self._settled(ticket)
+            except TicketAlreadyDecided:
+                return self._settled(ticket)
             return {**out, "ticket": ticket}
 
     def decline(self, ticket: int, reason: str) -> dict:
         with self.lock():
             self._pending(ticket)
-            self._decide(ticket, "declined", reason)
+            if not self._decide(ticket, "declined", reason):
+                status = self.db.execute("SELECT status FROM tickets WHERE id=?", (ticket,)).fetchone()["status"]
+                raise ValueError(f"ticket {ticket} is already {status}")
         return {"status": "declined", "ticket": ticket, "reasons": [reason]}
 
     def review(self, position_id: int, outcome: str, lesson: str) -> None:

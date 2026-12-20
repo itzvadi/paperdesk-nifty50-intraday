@@ -10,7 +10,7 @@ import uuid
 from collections import Counter
 
 from . import watchlist as selection
-from .engine import Reject
+from .engine import Reject, execution_category
 
 
 def _category(reason: str) -> str:
@@ -78,6 +78,7 @@ def funnel(desk, day: str | None = None) -> dict:
         "watchlist_built_at": row["built_at"] if row else None,
         "watchlist_builds": row["builds"] if row else 0,
         "assessed": watch.get("assessed", 0) if watch else 0,
+        "coverage": watch.get("coverage") if watch else None,
         "missing_history": len(watch.get("missing", [])) if watch else 0,
         "listed": [item["symbol"] for item in watch.get("list", [])] if watch else [],
         "fallback_1m": [item["symbol"] for item in watch.get("list", []) if item.get("fallback_1m")] if watch else [],
@@ -95,28 +96,64 @@ def funnel(desk, day: str | None = None) -> dict:
 
 
 def _count(desk, symbol: str, kind: str, detail: str = "") -> None:
-    """Persist one runner observation (valid_quote, breakout, blocked:<reason>) so the funnel can explain a quiet day.
-    Counters, not rows: a minute loop would otherwise write hundreds of rows per name."""
-    now = desk.now()
-    desk.db.execute(
-        "INSERT INTO signal_counts(day, symbol, kind, n, last_ts, last_detail) VALUES(?,?,?,1,?,?) "
-        "ON CONFLICT(day, symbol, kind) DO UPDATE SET n=n+1, last_ts=excluded.last_ts, last_detail=excluded.last_detail",
-        (now.date().isoformat(), symbol, kind, now.isoformat(timespec="seconds"), detail[:200]))
-    desk.db.commit()
+    """Runner-side observation (valid_quote, breakout, blocked:<feed reason>). Entry refusals are not counted here:
+    they are derived from the durable audit rows by ``execution_events``."""
+    desk.count_signal(symbol, kind, detail)
+
+
+def execution_events(desk, day: str) -> list[dict]:
+    """Every entry the engine refused on ``day``, oldest first, derived from durable rows (read-only, no side effects).
+
+    Sources, which cannot overlap because a decision whose entry went to a ticket records ``pending``, not ``rejected``:
+      * ``decisions``: an open decision whose recorded result is ``rejected`` (refused at submission, or at the
+        approval-ticket dry run); symbol from the stored payload, reason from the stored result, time = decision time.
+      * ``tickets``: status ``rejected`` (refused when approved) or ``expired`` (timed out); time = when it was decided.
+    One refusal is one row, so it is counted once however often this is read."""
+    events = []
+    for row in desk.db.execute("SELECT ts, payload, results FROM decisions WHERE substr(ts, 1, 10)=?", (day,)):
+        results = json.loads(row["results"] or "[]")
+        for decision, result in zip(json.loads(row["payload"]).get("decisions", []), results):
+            if decision.get("action") == "open" and result.get("status") == "rejected":
+                events.append({"symbol": decision["symbol"].split(":")[-1], "ts": row["ts"], "source": "decision",
+                               "reason": (result.get("reasons") or [""])[0]})
+    for row in desk.db.execute("SELECT decision, status, result, decided FROM tickets "
+                               "WHERE status IN ('rejected', 'expired') AND substr(decided, 1, 10)=?", (day,)):
+        events.append({"symbol": json.loads(row["decision"])["symbol"].split(":")[-1], "ts": row["decided"],
+                       "source": "ticket", "reason": row["result"] or "approval window passed"})  # older timeouts have no text
+    return sorted(events, key=lambda e: e["ts"])
 
 
 def _signals(desk, day: str) -> dict:
-    out = {"valid_quote": 0, "breakout": 0, "blocked": {}, "by_symbol": {}}
+    """Runner observations (persistent counters) plus entry refusals (derived from the audit rows) for ``day``.
+
+    ``breakout`` (= ``breakout_observations``) counts polling cycles that saw price through the range; a name whose
+    entry is refused for a desk-side reason is retried every minute, so one real breakout can be observed many times.
+    ``unique_breakouts`` is the number of distinct names that broke out."""
+    out = {"valid_quote": 0, "breakout": 0, "blocked": {}, "execution_blocks": {}, "by_symbol": {}}
+    broke = set()
     for r in desk.db.execute("SELECT symbol, kind, n, last_ts, last_detail FROM signal_counts WHERE day=?", (day,)):
-        kind = r["kind"]
+        kind, symbol = r["kind"], r["symbol"]
         if kind.startswith("blocked:"):
             label = kind[8:]
             out["blocked"][label] = out["blocked"].get(label, 0) + r["n"]
-            out["by_symbol"].setdefault(r["symbol"], {})[kind] = {"n": r["n"], "last": r["last_ts"], "why": r["last_detail"]}
-        else:
+            out["by_symbol"].setdefault(symbol, {})[kind] = {"n": r["n"], "last": r["last_ts"], "why": r["last_detail"]}
+        elif kind in ("valid_quote", "breakout"):
             out[kind] += r["n"]
-            out["by_symbol"].setdefault(r["symbol"], {})[kind] = r["n"]
+            out["by_symbol"].setdefault(symbol, {})[kind] = r["n"]
+            if kind == "breakout":
+                broke.add(symbol)
+    for event in execution_events(desk, day):  # oldest first, so the last one seen is the latest
+        label = execution_category(event["reason"])
+        out["execution_blocks"][label] = out["execution_blocks"].get(label, 0) + 1
+        slot = out["by_symbol"].setdefault(event["symbol"], {}).setdefault(
+            f"exec:{label}", {"n": 0, "last": None, "why": ""})
+        slot.update(n=slot["n"] + 1, last=event["ts"], why=event["reason"][:200])
     out["blocked"] = dict(sorted(out["blocked"].items()))
+    out["execution_blocks"] = dict(sorted(out["execution_blocks"].items()))
+    out["breakout_observations"], out["unique_breakouts"] = out["breakout"], len(broke)
+    out["classes"] = {"market_inactivity": out["valid_quote"] - out["breakout"],
+                      "feed_problems": sum(out["blocked"].values()),
+                      "execution_blocks": sum(out["execution_blocks"].values())}
     return out
 
 

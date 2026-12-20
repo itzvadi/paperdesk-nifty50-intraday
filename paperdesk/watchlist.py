@@ -79,43 +79,62 @@ def assess(symbol: str, bars: list[dict], nifty: list[dict], quote: dict | None,
         return out
     earlier = [bars_ for _, bars_ in earlier]
     span, true_range = now["high"] - now["low"], atr(earlier)
-    out.update(rvol=round((now.get("volume") or 0) / (sum(volumes) / len(volumes)), 2), or_high=now["high"],
-               or_low=now["low"], atr_pct=round(true_range / now["close"] * 100, 2),
-               value_cr=round((now.get("volume") or 0) * now["close"] / 1e7, 1),
+    # Every threshold below is judged on the full-precision number; the rounded copies in ``out`` are for display
+    # and ranking only (rounding 1.496x to "1.5x" must not let a name through).
+    raw = {"rvol": (now.get("volume") or 0) / (sum(volumes) / len(volumes)),
+           "atr_pct": true_range / now["close"] * 100,
+           "value_cr": (now.get("volume") or 0) * now["close"] / 1e7}
+    out.update(rvol=round(raw["rvol"], 2), or_high=now["high"],
+               or_low=now["low"], atr_pct=round(raw["atr_pct"], 2),
+               value_cr=round(raw["value_cr"], 1),
                vs_nifty=round(((now["close"] / now["open"]) - (index["close"] / index["open"])) * 100, 2))
     # Collector 1-minute volume can under-count (missed ticks, first-bar baseline),
     # so fallback-built candles get a relaxed relative-volume bar and a flag; the
     # traded-value floor below still applies in full, so an illiquid name cannot
     # sneak onto the list through the fallback.
     out["fallback_1m"] = fallback
-    diag.update(rvol=out["rvol"], value_cr=out["value_cr"])
-    if out["rvol"] < min_rvol:
-        why.append(f"volume only {out['rvol']}x its usual opening")
-    if out["atr_pct"] < RULES["min_atr_pct"]:
-        why.append(f"ATR {out['atr_pct']}% is too quiet")
-    if out["value_cr"] < RULES["min_value_cr"]:
-        why.append(f"traded value {out['value_cr']} cr is too small")
+    diag.update(rvol=out["rvol"], value_cr=out["value_cr"], rvol_raw=raw["rvol"], checks=[])
+
+    def check(name: str, measured: float, threshold: float, op: str, text: str = "") -> bool:
+        passed = measured >= threshold if op == ">=" else measured <= threshold
+        diag["checks"].append({"name": name, "measured": measured, "threshold": threshold, "op": op, "passed": passed})
+        if not passed and text:
+            why.append(text)
+        return passed
+
+    check("rvol", raw["rvol"], min_rvol, ">=", f"volume only {raw['rvol']:.3f}x its usual opening (needs {min_rvol}x)")
+    check("atr_pct", raw["atr_pct"], RULES["min_atr_pct"], ">=",
+          f"ATR {raw['atr_pct']:.3f}% is too quiet (needs {RULES['min_atr_pct']}%)")
+    check("value_cr", raw["value_cr"], RULES["min_value_cr"], ">=",
+          f"traded value {raw['value_cr']:.2f} cr is too small (needs {RULES['min_value_cr']} cr)")
     if quote and quote.get("book") == "last":
         out["spread_pct"] = None  # no order book yet (bid = ask = last): the engine checks the spread at entry
     elif not quote or quote["bid"] <= 0 or quote["ask"] <= 0:
         why.append("spread unknown: no bid/ask")
     else:
-        out["spread_pct"] = round(spread_pct(quote), 3)
-        if out["spread_pct"] > RULES["max_spread_pct"]:
-            why.append(f"spread {out['spread_pct']}% is too wide")
+        spread = spread_pct(quote)
+        out["spread_pct"] = round(spread, 3)
+        check("spread_pct", spread, RULES["max_spread_pct"], "<=",
+              f"spread {spread:.4f}% is too wide (max {RULES['max_spread_pct']}%)")
     up, down = now["close"] > now["open"], now["close"] < now["open"]
     if not up and not down:
         why.append("first candle has no direction")
         return out
     out["side"] = "BUY" if up else "SELL"
+    # The NIFTY comparison is a sign test, not a configured threshold. It keeps judging the 2-decimal value it always
+    # has, so this change cannot admit a name whose strength against NIFTY is only rounding noise.
     if (up and out["vs_nifty"] <= 0) or (down and out["vs_nifty"] >= 0):
         why.append("direction disagrees with its strength against NIFTY")
     sign, level = (1, now["high"]) if up else (-1, now["low"])
     distance = max(span, RULES["atr_fraction"] * true_range)
+    stop_pct = distance / level * 100
     out.update(stop=round(level - sign * distance, 2), target=round(level + sign * RULES["target_r"] * distance, 2),
-               stop_pct=round(distance / level * 100, 2))
-    if not RULES["min_stop_pct"] <= out["stop_pct"] <= RULES["max_stop_pct"]:
-        why.append(f"stop {out['stop_pct']}% from the break is outside {RULES['min_stop_pct']}-{RULES['max_stop_pct']}%")
+               stop_pct=round(stop_pct, 2))
+    diag["stop_pct_raw"] = stop_pct
+    low_ok = check("stop_pct_min", stop_pct, RULES["min_stop_pct"], ">=")
+    high_ok = check("stop_pct_max", stop_pct, RULES["max_stop_pct"], "<=")
+    if not (low_ok and high_ok):
+        why.append(f"stop {stop_pct:.3f}% from the break is outside {RULES['min_stop_pct']}-{RULES['max_stop_pct']}%")
     out["passes"] = not why
     diag["passes"] = out["passes"]
     return out

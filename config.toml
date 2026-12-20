@@ -40,6 +40,10 @@ holidays = [
 # Buys fill at best ask, sells at best bid, then this much worse again.
 slippage_pct_equity = 0.02
 
+[selection]
+only_setup = "orb15"           # the one setup the desk may trade (same as the built-in default)
+min_coverage_pct = 100         # a watchlist is frozen only if the whole configured universe had usable data; otherwise retried each cycle
+
 [universe]
 # Cash equity, intraday only. Nifty 50 as of 2026-11-04 (niftyindices.com list).
 equities = [
