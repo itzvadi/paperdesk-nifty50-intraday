@@ -93,6 +93,25 @@ def funnel(desk, day: str | None = None) -> dict:
     }
 
 
+def rvol_report(desk, symbol: str | None = None) -> dict:
+    """Read-only: how every symbol's RVOL was formed at each of today's builds, and how the builds differ."""
+    from .watchlist import compare_builds
+    watch = desk.watchlist()
+    if not watch or "rvol" not in watch:
+        return {"day": desk.now().date().isoformat(), "built": False,
+                "note": "no watchlist with RVOL diagnostics today (builds before this version did not store them)"}
+    latest, first = watch["rvol"], watch.get("rvol_first")
+    pick = (lambda rows: {symbol: rows[symbol]} if symbol in rows else {}) if symbol else (lambda rows: rows)
+    out = {"day": desk.now().date().isoformat(), "built": True, "builds": watch["builds"],
+           "latest_built_at": latest["built_at"], "latest": pick(latest["rows"]),
+           "first_built_at": first["built_at"] if first else latest["built_at"],
+           "comparison": None}
+    if first:
+        out["first"] = pick(first["rows"])
+        out["comparison"] = compare_builds(pick(first["rows"]), pick(latest["rows"]))
+    return out
+
+
 def _already_attempted(desk, symbol: str) -> bool:
     """One deterministic attempt per listed name per day; no duplicate tickets every minute."""
     day = desk.now().date().isoformat()

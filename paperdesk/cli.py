@@ -107,6 +107,8 @@ def main(argv=None) -> int:
     auto.add_argument("--approve-paper", action="store_true",
                       help="explicitly auto-approve paper tickets (engine rules still rechecked; no broker path)")
     sub.add_parser("funnel", help="count today's watchlist and entry rejection reasons")
+    rv = sub.add_parser("rvol", help="read-only: how each symbol's relative volume was calculated at each build")
+    rv.add_argument("--symbol", help="only this symbol, e.g. INFY")
     a = ap.parse_args(argv)
     if a.cmd == "collect":
         from .collector import run_collect
@@ -187,6 +189,9 @@ def main(argv=None) -> int:
         elif a.cmd == "auto":
             from .runner import auto_cycle
             out = auto_cycle(desk, approve_paper=a.approve_paper)
+        elif a.cmd == "rvol":
+            from .runner import rvol_report
+            out = rvol_report(desk, a.symbol)
         elif a.cmd == "funnel":
             from .runner import funnel
             out = funnel(desk)

@@ -266,7 +266,8 @@ class Desk:
                              "high": max(b["high"] for b in minute),
                              "low": min(b["low"] for b in minute),
                              "close": minute[-1]["close"],
-                             "volume": sum(b["volume"] or 0 for b in minute), "fallback_1m": True})
+                             "volume": sum(b["volume"] or 0 for b in minute), "fallback_1m": True,
+                             "minute_bars": len(minute)})
                 bars.sort(key=lambda b: b["ts"])
         return bars
 
@@ -279,17 +280,21 @@ class Desk:
         if have and (have["builds"] > 1 or clock < rules["refresh_after"] or have["built_at"][11:16] >= rules["refresh_after"]):
             raise ValueError(f"the watchlist is frozen (built {have['built_at'][11:16]}; one refresh after {rules['refresh_after']})")
         nifty, rows, missing, missing_today = self._bars(self._index_token()), [], [], 0
+        diag = {}
         for name in self.cfg["universe"]["equities"]:
             r = self.db.execute("SELECT data FROM quotes WHERE symbol=?", (f"NSE:{name}",)).fetchone()
             q = json.loads(r["data"]) if r else None
             bars = self._bars(q["token"]) if q and q.get("token") else []
             if not bars:
                 missing.append({"symbol": name, "token": q.get("token") if q else None})
+                diag[name] = {"date": now.date().isoformat(), "symbol": name, "source": None, "rvol": None,
+                              "passes": False, "why_not": ["no candle history stored"]}
                 continue
             if not any(b["ts"][:16] == f"{now.date().isoformat()}T09:15" for b in bars):
                 missing_today += 1
             fresh = q if not stale(q, now, self.cfg["market"]["max_quote_age_seconds"]) else None
             rows.append(selection.assess(name, bars, nifty, fresh, now.date()))
+            diag[name] = rows[-1].pop("rvol_diag")
         if not rows:
             raise ValueError("no 15-minute history stored; quote all stocks, then fetch their histories")
         index_missing = not any(b["ts"][:16] == f"{now.date().isoformat()}T09:15" for b in nifty)
@@ -300,7 +305,10 @@ class Desk:
                 f"today's 09:15 candle missing for {missing_today}/{len(rows)} assessed names; "
                 "run history-sync --days 1 and retry")
         data = {"list": selection.select(rows), "assessed": len(rows), "missing": missing,
-                "rejected": sorted((r for r in rows if not r["passes"]), key=lambda r: -r["rvol"])}
+                "rejected": sorted((r for r in rows if not r["passes"]), key=lambda r: -r["rvol"]),
+                "rvol": {"built_at": now.isoformat(), "rows": diag}}
+        if have:  # the refresh must not erase what the first build saw
+            data["rvol_first"] = have.get("rvol_first") or have.get("rvol")
         with self.db:
             self.db.execute("INSERT OR REPLACE INTO watchlists VALUES(?,?,?,?)",
                             (now.date().isoformat(), now.isoformat(), (have["builds"] if have else 0) + 1, json.dumps(data)))

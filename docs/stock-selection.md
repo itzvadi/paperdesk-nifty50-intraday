@@ -87,3 +87,16 @@ official constituents; VEDL excluded for a 21% overnight break). Same rules, sam
 | Next names only | 50 | -0.19 | -0.32 | 22% |
 | Combined | 197 | -0.14 | -0.26 | 61% |
 Reading: adding the next tier gives a few more days with a list but a worse edge. Desk stayed Nifty 50 only (user, 2026-12-02) until the next tier was added at the user's request on 2026-12-11.
+
+## RVOL diagnostics (diagnostics only; no rule or threshold changed)
+Every watchlist build stores, per assessed symbol, how RVOL was formed: candle source (`15minute` or `1minute_fallback`), candle timestamp,
+opening volume, the (up to) 14 historical opening volumes and dates, their average, RVOL, the threshold applied, whether a fallback candle was
+partial (fewer than 15 one-minute bars), sessions skipped (no 09:15 candle, or zero volume; never counted as zero) and the pass/fail reasons.
+It lives inside the day's watchlist record (`rvol`). The 10:30 refresh keeps the 09:31 build's record as `rvol_first` instead of overwriting it.
+`paperdesk rvol` compares the two builds per symbol: pass/fail change, and the cause as `source_change`, `missing_data`, `data_update` or `none`.
+
+    .venv/bin/paperdesk rvol
+    .venv/bin/paperdesk rvol --symbol INFY
+
+Builds made before this was stored have no `rvol` record, and a day refreshed before this change has already lost its first build, so neither
+can be reconstructed; the command says so rather than guessing.
