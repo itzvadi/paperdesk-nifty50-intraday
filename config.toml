@@ -37,8 +37,8 @@ holidays = [
 ]  # NSE trading holidays (YYYY-MM-DD); no entries or fills. Check against the NSE circular.
 
 [fills]
-# Buys fill at best ask, sells at best bid, then this much worse again.
-slippage_pct_equity = 0.02
+# Buys fill at best ask, sells at best bid, then this much worse again (0.05% a side = the replay base case).
+slippage_pct_equity = 0.05   # a side; the replay base case, so paper and replay results compare
 
 [selection]
 only_setup = "orb15"           # the one setup the desk may trade (same as the built-in default)

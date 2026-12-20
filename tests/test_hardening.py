@@ -36,12 +36,12 @@ def long_open(desk, clock):
 def test_a_stop_touched_between_cycles_is_filled_even_if_price_came_back(long_open):
     bar(long_open, "11:05", 1000, 1001, 985, 999.5)
     c = long_open.mark()[0]
-    assert c["reason"] == "stop" and c["exit"] == pytest.approx(989.80) and c["net"] < 0
+    assert c["reason"] == "stop" and c["exit"] == pytest.approx(989.505, abs=0.01) and c["net"] < 0
 
 
 def test_a_bar_that_opens_through_the_stop_fills_at_its_open(long_open):
     bar(long_open, "11:05", 980, 981, 975, 979)
-    assert long_open.mark()[0]["exit"] == pytest.approx(979.80)
+    assert long_open.mark()[0]["exit"] == pytest.approx(979.51, abs=0.01)
 
 
 def test_a_bar_touching_stop_and_target_counts_as_the_stop(long_open):
@@ -67,7 +67,7 @@ def test_a_short_stop_is_checked_on_the_bar_high(desk, clock):
     quote(desk, clock, 999.9, 1000.0)
     bar(desk, "11:05", 1000, 1012, 999, 1000)
     c = desk.mark()[0]
-    assert c["reason"] == "stop" and c["exit"] == pytest.approx(1010.20)
+    assert c["reason"] == "stop" and c["exit"] == pytest.approx(1010.505, abs=0.01)
 
 
 def test_state_names_the_token_so_the_loop_can_fetch_candles(long_open):
@@ -79,7 +79,7 @@ def test_state_names_the_token_so_the_loop_can_fetch_candles(long_open):
 def test_a_missed_square_off_books_at_the_last_known_quote_and_is_not_counted_as_edge(long_open, clock):
     clock.now = clock.now.replace(hour=15, minute=40)  # nobody marked; the quote is hours old
     c = long_open.mark()[0]
-    assert c["reason"] == "square_off_missed" and c["exit"] == pytest.approx(999.9 * 0.9998, abs=0.01)
+    assert c["reason"] == "square_off_missed" and c["exit"] == pytest.approx(999.9 * 0.9995, abs=0.01)
     rep = long_open.report()
     assert rep["trades"] == 0 and rep["missed_square_offs"] == 1 and rep["system_tests"] == 0
 
@@ -111,7 +111,7 @@ def test_risk_includes_charges_at_the_size_actually_traded(desk, clock, cfg):
     assert r["status"] == "filled" and r["qty"] < 30, r
     qty, entry = r["qty"], r["entry"]
     per_share = (leg_cost("EQ", "BUY", qty, entry) + leg_cost("EQ", "SELL", qty, 985)) / qty
-    loss = entry - 985 * 0.9998
+    loss = entry - 985 * 0.9995
     assert r["risk"] == pytest.approx(qty * (loss + per_share), abs=0.05) and r["risk"] <= 200
 
 

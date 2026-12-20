@@ -64,9 +64,9 @@ def test_stop_hit_fills_at_the_worse_current_bid_and_books_costs(desk, feed):
     feed(infy=(970.0, 970.5))  # gapped through the 990 stop
     closed = desk.mark()
     assert closed[0]["reason"] == "stop"
-    assert closed[0]["exit"] == pytest.approx(969.81)
+    assert closed[0]["exit"] == pytest.approx(969.52)
     assert closed[0]["costs"] > 0
-    assert closed[0]["net"] == pytest.approx((969.81 - 1000.20) * 199 - closed[0]["costs"], abs=0.01)
+    assert closed[0]["net"] == pytest.approx((969.52 - 1000.50) * 199 - closed[0]["costs"], abs=0.01)
 
 
 def test_target_hit_on_a_short(desk, feed):

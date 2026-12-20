@@ -33,7 +33,7 @@ def test_equity_is_sized_by_risk_and_capped_by_notional_without_leverage(desk, c
     r = submit(desk, trade())
     assert r["status"] == "filled", r
     # risk budget 10,000 / ~11 per share = 900 shares, but 20% of 10L notional = 199 shares
-    assert r["qty"] == 199 and r["entry"] == pytest.approx(1000.20)
+    assert r["qty"] == 199 and r["entry"] == pytest.approx(1000.50)
     pos = desk.state()["positions"][0]
     assert pos["symbols"] == [INFY] and pos["underlying"] == "INFY" and pos["horizon"] == "intraday"
 
@@ -58,7 +58,7 @@ def test_equity_stop_fills_at_the_worse_price(desk, clock):
 @pytest.mark.parametrize("quote_kw,decision,why", [
     ({"volume": 100_000}, trade(), "traded value"),
     ({"bid": 995, "ask": 1000}, trade(), "illiquid"),
-    ({}, trade(stop=999.5, target=1002), "charges"),
+    ({}, trade(stop=999.3, target=1002), "charges"),  # a stop so tight that charges swamp it (0.05% slippage widens the gap)
     ({}, trade(target=1010), "reward"),
     ({}, trade(stop=1010), "stop"),
     ({"symbol": "NSE:PENNY"}, trade(symbol="NSE:PENNY"), "not in the allowed"),

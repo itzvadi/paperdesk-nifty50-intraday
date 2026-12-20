@@ -190,7 +190,7 @@ def test_an_after_close_quote_without_bid_or_ask_is_valued_at_the_last_price(des
     s = web.snapshot(desk)
     p = s["positions"][0]
     assert p["last"] == 1005.0 and 0 < p["open_pnl"] < 5 * 199 * 2 and s["day_pnl"] == p["open_pnl"]
-    assert s["book"][0]["exit"] == pytest.approx(1005 * 0.9998, abs=0.01)
+    assert s["book"][0]["exit"] == pytest.approx(1005 * 0.9995, abs=0.01)
 
 
 # ---------------------------------------------------------------- collector-backed dashboard (INDmoney source)

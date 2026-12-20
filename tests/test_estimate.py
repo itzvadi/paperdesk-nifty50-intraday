@@ -29,8 +29,8 @@ def test_open_equity_gets_an_estimate_net_of_slippage_and_charges(desk, clock):
     short_infy(desk, clock)
     e = web.estimates(desk, yahoo(990.0, clock.now))["estimates"][1]
     pos = desk.db.execute("SELECT qty, entry FROM positions").fetchone()
-    assert e["price"] == 990.0 and e["exit"] == pytest.approx(990.20)  # buy back, plus slippage
-    assert e["gross"] == pytest.approx((pos["entry"] - 990.20) * pos["qty"])
+    assert e["price"] == 990.0 and e["exit"] == pytest.approx(990.49)  # buy back, plus 0.05% slippage
+    assert e["gross"] == pytest.approx((pos["entry"] - 990.49) * pos["qty"])
     assert 0 < e["net"] < e["gross"] and e["time"] == "2026-12-01T11:05:00+05:30"
 
 

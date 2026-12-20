@@ -26,7 +26,7 @@ def test_closed_position_keeps_its_exit_price_and_shows_zero_quantity(desk, feed
     submit(desk, {"action": "close", "position_id": 1, "reason": "done"}, cycle="c2")
     s = web.snapshot(desk)
     assert [(r["qty"], r["open"]) for r in s["book"]] == [(0, False)]
-    assert s["book"][0]["exit"] == pytest.approx(1009.80, abs=0.01)
+    assert s["book"][0]["exit"] == pytest.approx(1010 * 0.9995, abs=0.01)
     assert sum(r["pnl"] for r in s["book"]) - s["book_charges"] == pytest.approx(s["day_pnl"], abs=0.02)
 
 

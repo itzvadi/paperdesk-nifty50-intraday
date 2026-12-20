@@ -42,7 +42,7 @@ Kite connector (read-only market data)
    -> PostToolUse hook (.claude/hooks/capture_market.py) copies every reply into the desk database
    -> 09:31 relative-volume watchlist (frozen, one optional refresh after 10:30)
    -> Claude's JSON proposal (setup "orb15" only)
-   -> schema check -> risk rules and sizing -> simulated fill (bid/ask + slippage + charges)
+   -> schema check -> risk rules and sizing -> simulated fill (bid/ask + 0.05% slippage a side + charges)
    -> exits (stop, target, 15:15 square-off) -> mandatory review -> lessons
 ```
 
@@ -139,7 +139,7 @@ comparable.
 - **Exit:** stop, target, or the 15:15 square-off.
 
 ### Honest status
-A one-year replay on the Nifty 50 (152 trades, real Zerodha charges, 0.05% slippage per side) averaged
+A one-year replay on the Nifty 50 (152 trades, real Zerodha charges, 0.05% slippage per side; paper fills use the same 0.05%, `[fills] slippage_pct_equity`) averaged
 **-0.12R per trade**; at 0.10% slippage it averaged -0.25R. The idea has **not** passed its production gate
 (at least +0.10R after costs, t of at least 2, at least 500 trades, positive in every year, positive at 2x slippage,
 then 60 forward paper sessions, then three months at the smallest real size). The paper run is a workflow and

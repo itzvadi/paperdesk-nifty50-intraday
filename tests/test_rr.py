@@ -11,7 +11,7 @@ def test_equity_trade_shows_reward_to_risk_after_charges_and_current_r(desk, clo
     submit(desk, trade(side="SELL", stop=1010, target=970))
     p = web.snapshot(desk)["positions"][0]
     qty, entry = p["qty"], p["entry"]
-    stop_fill = 1010 * 1.0002
+    stop_fill = 1010 * 1.0005
     win = (entry - 970) * qty - leg_cost("EQ", "SELL", qty, entry) - leg_cost("EQ", "BUY", qty, 970)
     loss = (stop_fill - entry) * qty + leg_cost("EQ", "SELL", qty, entry) + leg_cost("EQ", "BUY", qty, stop_fill)
     assert p["plan_rr"] == pytest.approx(win / loss, abs=0.01)

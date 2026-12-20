@@ -37,11 +37,11 @@ def test_a_rule_failure_is_rejected_straight_away(desk, clock):
 
 def test_approve_fills_at_the_price_at_approval_time(desk, clock):
     put(desk, clock)
-    t = propose(desk)["ticket"]
+    t = propose(desk, trade(target=1040))["ticket"]  # wide enough that reward:risk still clears 1.5 at the later, higher price
     clock.now += timedelta(minutes=2)
     put(desk, clock, bid=1004.9, ask=1005.0)
     r = desk.approve(t)
-    assert r["status"] == "filled" and r["entry"] == pytest.approx(1005.0 * 1.0002, abs=0.01)
+    assert r["status"] == "filled" and r["entry"] == pytest.approx(1005.0 * 1.0005, abs=0.01), r
     assert desk.tickets()[0]["status"] == "filled" and positions(desk) == 1
 
 
