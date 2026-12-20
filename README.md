@@ -11,13 +11,17 @@ Make the intraday setup work, follow it closely, and test it with paper trading 
 - **New ideas:** one at a time, with the pass mark written before any result (`research/prereg-*.md`).
 - **Real money:** only after the gate in `docs/stock-selection.md` is met. The gate is not loosened to reach the goal.
 
-A paper-only trading desk for **Indian cash-equity intraday (MIS) trades on the Nifty 50 and Next 50**. Claude Code reads
-market data from the Zerodha Kite connector, proposes trades as JSON, and a deterministic engine sizes them,
-applies risk limits, simulates fills with real Zerodha charges, and records every decision and lesson.
+A paper-only trading desk for **Indian cash-equity intraday (MIS) trades on the Nifty 50 and Next 50 (100 names)**.
+Prices come from the INDmoney collector (`paperdesk collect`). A deterministic runner (`paperdesk auto`, one cycle a
+minute) or a Claude Code session proposes `orb15` entries; a deterministic engine sizes them, applies risk limits,
+simulates fills with real Zerodha charges, and records every decision and lesson. Kite is a read-only cross-check only.
 
 > **No real orders, ever.** There is no broker client and no order code in this repository. The project settings deny
 > the Kite order, GTT, alert, portfolio and mutual-fund tools. Every rupee is virtual (Rs 10 lakh by default).
 > **Equity intraday only.** Futures and options are not supported and cannot be proposed.
+> **Status: the strategy has not earned real money.** The one-year `orb15` replay is negative (**-0.12R per trade**, 152
+> trades, t -1.35) and no tested variant passes the gate. The **production gate has not passed**. Paper trading here is a
+> workflow and evidence test, not proof of an edge. See [Honest status](#honest-status).
 > Nothing here is investment advice. Paper results flatter reality; see [Limits](#what-paper-results-will-not-tell-you).
 
 ## Contents
@@ -38,15 +42,18 @@ applies risk limits, simulates fills with real Zerodha charges, and records ever
 ## How it works
 
 ```
-Kite connector (read-only market data)
-   -> PostToolUse hook (.claude/hooks/capture_market.py) copies every reply into the desk database
-   -> 09:31 relative-volume watchlist (frozen, one optional refresh after 10:30)
-   -> Claude's JSON proposal (setup "orb15" only)
-   -> schema check -> risk rules and sizing -> simulated fill (bid/ask + 0.05% slippage a side + charges)
+INDmoney collector (WebSocket quotes, 1-minute candles)  ->  SQLite desk.db   (Kite: cross-check table only)
+   -> 09:31 relative-volume watchlist over all 100 names (100% coverage required; frozen, one refresh after 10:30)
+   -> orb15 proposal: the minute-by-minute runner (`paperdesk auto`) or a Claude trade-loop
+   -> schema check -> risk rules and sizing -> paper ticket (you approve it, `--approve-paper` approves it after a recheck, or it expires) -> simulated fill
+      (bid/ask + 0.05% slippage a side + charges)
    -> exits (stop, target, 15:15 square-off) -> mandatory review -> lessons
 ```
 
-- **Prices reach the desk only through the capture hook.** A model never types a price into the database.
+- **Prices reach the desk only through the INDmoney collector or the capture hook.** A model never types a price into the database.
+- **The watchlist needs 100% coverage.** `min_coverage_pct = 100` in `config.toml`: if any of the 100 names lacks a fresh
+  quote, today's candle or enough history, no watchlist is frozen and the runner retries every minute. One stale quote
+  therefore blocks the whole list until it refreshes. See [`docs/stock-selection.md`](docs/stock-selection.md).
 - **Claude proposes; the engine decides.** Claude never chooses quantity. If a rule blocks a trade, the trade is
   recorded as rejected; limits are never edited to get a trade through.
 - **Lessons are enforced.** A closed trade must be reviewed before the next entry, and every new entry must cite
@@ -56,16 +63,18 @@ Kite connector (read-only market data)
 
 ## Requirements
 - macOS or Linux, Python 3.12+ (developed on 3.13), [`uv`](https://docs.astral.sh/uv/) for `make setup`.
-- [Claude Code](https://claude.com/claude-code) with the **Zerodha Kite connector** (market data only) signed in.
+- An INDmoney developer account for the collector; its secrets live in the macOS Keychain, never in the repo
+  ([`docs/indmoney-feed.md`](docs/indmoney-feed.md), [`docs/unattended-paper.md`](docs/unattended-paper.md)).
+- [Claude Code](https://claude.com/claude-code) is optional for the trade-loop and end-of-day review; the unattended runner needs no model session.
+  The Zerodha Kite connector, if used, is read-only cross-check data. No order permission is used anywhere.
 - Internet for the free Yahoo feed (display and alerts only; never used for fills).
-- A Zerodha account is needed only for the Kite connector's read-only data. No order permission is used.
 
 ## Setup
 ```bash
 git clone <this repo> && cd <this repo>
 make setup          # creates .venv and installs the package with pytest and ruff
 make test           # pytest + ruff, should be green
-claude              # start Claude Code in this folder; sign in to Kite when asked
+claude              # optional: start Claude Code in this folder for the trade-loop and /eod
 ```
 State lives outside the repo, in `~/Library/Application Support/PaperDesk/desk.db` (override with the
 `PAPERDESK_DATA` environment variable). It is a SQLite file: candles, quotes, decisions, positions, reviews,
@@ -78,18 +87,20 @@ Times are IST. The market is open 09:15 to 15:30; the desk takes entries only un
 |---|---|---|
 | Before 09:15 | Keep the machine awake (`caffeinate -dims`). Start Claude Code in this folder. | You |
 | 09:15 to 09:30 | The opening range forms. Nothing to do. | |
-| 09:31 | Quote all 50 stocks, load their 15-minute history, run `paperdesk watchlist`. The list is frozen. An empty list is a valid result. | Claude |
-| 09:31 to 11:30 | Every 10 minutes: quote, `mark`, review closed trades, decide, `submit`. Enter only listed names after the opening range breaks. | Claude |
+| 09:31 | The collector has quoted all 100 names; load their 15-minute history and build the watchlist (`paperdesk auto` does it). It is frozen once built, and only if coverage is 100%. An empty list is a valid result. | Runner |
+| 09:31 to 11:30 | Every minute: `paperdesk auto` marks exits, checks each listed name for an opening-range break, and proposes at most one `orb15` entry per name. Every entry is a paper ticket: with `--approve-paper` the runner approves the simulated ticket at once, after the engine rechecks every rule; otherwise you approve within 5 minutes or it expires. | Runner (or Claude's trade-loop) |
 | After 10:30 | One optional watchlist refresh. | Claude |
 | After 11:30 | No new entries. Open trades are managed until they hit stop, target, or square-off. | Engine |
 | 15:15 | Every open position is squared off. Nothing is held overnight. | Engine |
 | After 15:30 | End-of-day review: results, mistakes, lessons. | `/eod` |
 
-Start the cycle inside Claude Code:
+Run the unattended cycle (see [`docs/unattended-paper.md`](docs/unattended-paper.md) for the launchd jobs):
 ```
-/loop 10m /trade-loop      # one cycle every 10 minutes (the loop is session-only)
-/eod                       # after 15:30
+.venv/bin/paperdesk collect --until 15:35   # the live collector, from 09:05
+.venv/bin/paperdesk auto --approve-paper    # one deterministic cycle; launchd runs it every minute
+.venv/bin/paperdesk funnel                  # after the close: why it traded or did not
 ```
+Or drive the same cycle from Claude Code: `/trade-loop` for one cycle, then `/eod` after 15:30.
 A day with no trade is normal and fine. Never loosen a filter to force one.
 
 **Stop everything:** `.venv/bin/paperdesk halt "reason"` blocks new entries (closes still work);
@@ -115,7 +126,7 @@ Every command is `.venv/bin/paperdesk <command>` and prints JSON unless noted.
 | `summary [--every N]` | Plain-text status for your own terminal. Costs no model usage. |
 | `web [--port 8600]` | Read-only dashboard on 127.0.0.1. |
 | `token` | Make sure a valid INDmoney token is cached (TOTP from the Keychain, one generation at a time). Never prints the token. |
-| `history-sync [--days 25]` | Store INDmoney 15-minute history for the 50 names and NIFTY 50. |
+| `history-sync [--days 25]` | Store INDmoney 15-minute history for the 100 names and NIFTY 50. |
 | `collect [--until 15:35]` | The live-price collector: one INDmoney WebSocket, quotes and 1-minute candles into the desk, tick-driven exits. Runs without Claude. |
 | `xcheck` | Compare Kite and INDmoney prices; a gap over 0.5% halts entries. |
 | `tickets` / `approve N` / `decline N "why"` | Entry tickets: every entry waits for your approval, and the engine re-checks every rule at the price when you approve. |
@@ -129,7 +140,7 @@ Every command is `.venv/bin/paperdesk <command>` and prints JSON unless noted.
 Opening-range breakout on a relative-volume watchlist. It is the only setup the engine accepts, so results stay
 comparable.
 
-- **Universe:** Nifty 50 and Next 50 (see `config.toml`).
+- **Universe:** Nifty 50 and Next 50, 100 names (see `config.toml`). The watchlist is built only when all 100 have usable data (100% coverage).
 - **Watchlist (09:31):** relative volume of the first 15 minutes at least 1.5x its 14-session average, ATR(14) at
   least 1.2% of price, stop distance 0.3% to 1.0%, bid/ask spread at most 0.05%, traded value at least Rs 15 crore.
   Keep the top six. Frozen after 09:31; one refresh allowed after 10:30.
@@ -212,17 +223,19 @@ decisions/        daily decision files (git-ignored apart from a placeholder)
 
 ## Development
 ```bash
-make test                      # pytest -q and ruff check
+make test                      # pytest -q, then ruff check on the tracked code (paperdesk, tests, scripts)
 .venv/bin/pytest -q            # tests only
-.venv/bin/ruff check .         # lint
+.venv/bin/ruff check paperdesk tests scripts   # lint
 ```
 Tests come first for any code change. The suite includes a scope guard (`tests/test_scope.py`) that fails if
 futures, options or spread code is reintroduced.
 
 ## What paper results will not tell you
-- Stops and targets are checked once per cycle (about 10 minutes) and by the watcher's alerts, not tick by tick; real
-  moves in between are missed, and a real stop at the broker would trigger instantly.
+- Stops and targets are checked by the collector's marks (about every second while it is connected) and against stored
+  1-, 5- and 15-minute candles from the entry session, not by a resting broker order; a gap, an outage or a late fill can
+  still differ from a real stop at the broker, which would trigger instantly.
 - Fills assume the top of the book can absorb the whole order. No queue, market impact or rejections.
-- NSE holidays are not listed; stale quote timestamps are what block trading then.
+- NSE holidays are listed in `config.toml` (no entries or fills on them). The 2027 closures are **tentative** until the
+  NSE circular confirms them, and lunar-calendar dates may shift by a day; stale quote timestamps still block trading.
 - Charges are from zerodha.com/charges as read on 2026-12-01.
 - Under 30 closed trades the report refuses to call an edge. Even beyond that, paper flatters reality.

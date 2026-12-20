@@ -75,14 +75,29 @@ no real book, stale quote, charges, reward:risk, unreviewed trade, approval expi
 A day with no listed name or no break is a valid strategy result. A day lost to missing
 history, stale quotes, no real book or expired approval is an operations failure.
 
+## What blocks a day, and what to expect
+
+* **100% coverage.** `config.toml [selection] min_coverage_pct = 100`: all 100 configured names (Nifty 50 + Next 50)
+  need a fresh quote, today's 09:15 candle and enough history before a watchlist is frozen. Below that the build raises,
+  stores no watchlist, and `auto` retries every minute. **One stale quote blocks the whole list** until it refreshes (or
+  until you deliberately lower the policy, which is a rule change and needs your decision). The funnel's `coverage`
+  block names each gap and its reason (`no_quote_or_token`, `no_candles`, `missing_today_candle`, `short_history`,
+  `stale_quote`). If the list is still not built by 11:30 there is simply no watchlist, so no trade that day.
+* **Two builds, both visible.** After the one permitted refresh at 10:30, `paperdesk funnel` shows `builds_detail`: the
+  09:31 build's rejection reasons and the refresh's, side by side, so the first build's detail is not lost.
+* **Holidays.** NSE holidays are listed in `config.toml [market] holidays`. The 2027 closures are tentative until the NSE
+  circular confirms them, and lunar-calendar dates may shift by a day: check the circular before relying on them.
+* **Status.** The `orb15` replay is negative (-0.12R per trade over one year) and the production gate has not passed.
+  Everything here is paper only; nothing can place a real order.
+
 ## macOS (your Mac, INDmoney + Keychain)
 
 This is the official-feed route: the collector runs on the Mac, INDmoney secrets stay in
 the macOS Keychain, and the deterministic runner needs no model session.
 
 ```bash
-git fetch origin fix/unattended-paper-runner
-git checkout fix/unattended-paper-runner   # or main, once PR #2 is merged
+git fetch origin
+git checkout main && git pull --ff-only
 make setup
 make test
 .venv/bin/paperdesk token                  # proves Keychain INDmoney secrets work; prints no secret
