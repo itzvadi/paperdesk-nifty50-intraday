@@ -359,6 +359,12 @@ class Desk:
                 "rvol": {"built_at": now.isoformat(), "rows": diag}}
         if have:  # the refresh must not erase what the first build saw
             data["rvol_first"] = have.get("rvol_first") or have.get("rvol")
+            data["first_build"] = have.get("first_build") or {
+                "built_at": have["built_at"], "assessed": have.get("assessed", 0),
+                "listed": [x["symbol"] for x in have.get("list", [])],
+                "missing_history": len(have.get("missing", [])),
+                "coverage_pct": (have.get("coverage") or {}).get("coverage_pct"),
+                "rejected": [{"symbol": r["symbol"], "why_not": r.get("why_not", [])} for r in have.get("rejected", [])]}
         with self.db:
             self.db.execute("INSERT OR REPLACE INTO watchlists VALUES(?,?,?,?)",
                             (now.date().isoformat(), now.isoformat(), (have["builds"] if have else 0) + 1, json.dumps(data)))

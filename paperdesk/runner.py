@@ -58,6 +58,7 @@ def funnel(desk, day: str | None = None) -> dict:
         for rejected in watch.get("rejected", []):
             reasons.update(_category(reason) for reason in rejected.get("why_not", []))
         reasons["missing_history"] += len(watch.get("missing", []))
+    builds_detail = _builds_detail(watch, row)
 
     decisions = [json.loads(r["results"] or "[]") for r in desk.db.execute(
         "SELECT results FROM decisions WHERE ts>=? AND ts<?", (day, day + "T99"))]
@@ -86,6 +87,7 @@ def funnel(desk, day: str | None = None) -> dict:
         "review_block": ("entries refused: closed trade(s) need `paperdesk review` first"
                          if desk._unreviewed() else None),
         "watchlist_rejection_reasons": dict(sorted(reasons.items())),
+        "builds_detail": builds_detail,
         "decision_cycles": len(decisions),
         "decision_statuses": dict(sorted(statuses.items())),
         "entry_rejection_reasons": dict(sorted(entry_reasons.items())),
@@ -93,6 +95,33 @@ def funnel(desk, day: str | None = None) -> dict:
         "positions": dict(sorted(positions.items())),
         "signals": _signals(desk, day),
     }
+
+
+def _build_view(build: int, built_at: str, assessed: int, listed: list, missing: int, coverage_pct, rejected: list) -> dict:
+    reasons = Counter()
+    for r in rejected:
+        reasons.update(_category(reason) for reason in r.get("why_not", []))
+    reasons["missing_history"] += missing
+    return {"build": build, "built_at": built_at, "assessed": assessed, "listed": listed, "missing_history": missing,
+            "coverage_pct": coverage_pct, "rejection_reasons": dict(sorted((k, v) for k, v in reasons.items() if v))}
+
+
+def _builds_detail(watch: dict | None, row) -> list[dict]:
+    """One entry per build of the day, oldest first. A refresh overwrites the stored list, so the first build's
+    rejection detail is read from the ``first_build`` summary the engine kept when it refreshed."""
+    if not watch:
+        return []
+    out = []
+    if row["builds"] > 1:
+        first = watch.get("first_build")
+        out.append(_build_view(1, first["built_at"], first["assessed"], first["listed"], first["missing_history"],
+                               first["coverage_pct"], first["rejected"]) if first else
+                   {"build": 1, "available": False,
+                    "note": "first-build detail was not stored by the version that built it"})
+    out.append(_build_view(row["builds"], row["built_at"], watch.get("assessed", 0),
+                           [x["symbol"] for x in watch.get("list", [])], len(watch.get("missing", [])),
+                           (watch.get("coverage") or {}).get("coverage_pct"), watch.get("rejected", [])))
+    return out
 
 
 def _count(desk, symbol: str, kind: str, detail: str = "") -> None:
