@@ -549,23 +549,31 @@ class Desk:
         return json.loads(r["data"]).get("token") if r else None
 
     def _bar_exit(self, p) -> tuple[str, float] | None:
-        """A stop or target touched by a stored candle since entry, even if price has come back since.
+        """A stop or target touched by a stored candle during the entry session, even if price has come back since.
 
-        Candles that started before the entry are ignored. A candle touching both counts as the stop, and one that
-        opens beyond the stop fills at its open: the same worst-case reading the replay uses.
+        Only bars of that session count, and the bound is applied in SQL on epoch seconds: a bar must start at or
+        after the entry, END at or before that day's square-off (a bar ending exactly at square-off counts), and
+        must not be in the future. A candle backfilled after the square-off, or dated a later day, therefore cannot
+        book a normal stop or target; such a position falls through to square_off / square_off_missed.
+        Overlapping 1m/5m/15m bars are read in the order they ended (then the shorter bar first), not the order they
+        started: a 1-minute bar inside a longer bar can have touched the stop before the longer bar closed.
+        A candle touching both counts as the stop, and one that opens beyond the stop fills at its open: the same
+        worst-case reading the replay uses.
         """
         leg = json.loads(p["legs"])[0]
         token = self._token(leg["symbol"])
         if not token:
             return None
         sign, slip, opened = leg["sign"], self._slip(), datetime.fromisoformat(p["opened_at"])
-        for b in self.db.execute(f"SELECT ts, open, high, low FROM candles WHERE token=? AND interval IN {BAR_INTERVALS} "
-                                 "ORDER BY ts", (token,)):
-            start = datetime.fromisoformat(b["ts"])
-            if start.tzinfo is None:
-                start = start.replace(tzinfo=IST)
-            if start < opened:
-                continue
+        if opened.tzinfo is None:
+            opened = opened.replace(tzinfo=IST)
+        cutoff = datetime.combine(opened.astimezone(IST).date(), _t(self.cfg["market"]["square_off"]), IST)
+        start = "CAST(strftime('%s', CASE WHEN length(ts) > 19 THEN ts ELSE ts || '+05:30' END) AS INTEGER)"
+        span = "CASE interval WHEN '1minute' THEN 60 WHEN '5minute' THEN 300 ELSE 900 END"
+        for b in self.db.execute(
+                f"SELECT open, high, low FROM candles WHERE token=? AND interval IN {BAR_INTERVALS} "
+                f"AND {start} >= ? AND {start} + {span} <= ? AND {start} <= ? ORDER BY {start} + {span}, {span}",
+                (token, int(opened.timestamp()), int(cutoff.timestamp()), int(self.now().timestamp()))):
             touched_stop = b["low"] <= p["stop"] if sign > 0 else b["high"] >= p["stop"]
             if touched_stop:
                 worse = min if sign > 0 else max

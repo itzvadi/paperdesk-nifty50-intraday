@@ -578,6 +578,7 @@ def test_the_token_can_be_regenerated_again_after_a_healthy_spell(rig):
 def test_stops_still_apply_when_the_feed_cannot_reconnect(rig):
     desk, clock, build, infy = rig
     open_position(desk, clock, infy)
+    clock.now = T0 + timedelta(minutes=2)  # a backfilled bar has already happened; a bar from the future is ignored
     bar = (infy, "1minute", (T0 + timedelta(minutes=1)).isoformat(), 998, 999, 985, 995, 100)  # low 985 < stop 990
     c, conn, *_ = build([[("refuse", None)]] * 3 + [[("end", None)]], history=[bar])
     seen = []
@@ -605,6 +606,7 @@ def test_square_off_happens_during_an_outage_from_fresh_history(rig):
 def test_giving_up_on_the_token_still_applies_stops_first(rig):
     desk, clock, build, infy = rig
     open_position(desk, clock, infy)
+    clock.now = T0 + timedelta(minutes=2)  # a backfilled bar has already happened; a bar from the future is ignored
     bar = (infy, "1minute", (T0 + timedelta(minutes=1)).isoformat(), 998, 999, 985, 995, 100)
     c, *_ = build([[("auth", None)], [("auth", None)]], history=[bar])
     assert run(c) == 2
