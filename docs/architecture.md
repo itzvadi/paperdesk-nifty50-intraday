@@ -1,36 +1,26 @@
 # Architecture: equity intraday paper desk
 
-```mermaid
-flowchart LR
-  I["INDmoney WebSocket<br/>live quotes"] --> CO["Collector (paperdesk collect)<br/>quotes · 1m candles · marks every second"]
-  CO --> DB
-  K["Kite connector<br/>cross-check only"] -->|reply| H["Capture hook"]
-  H -->|kite_quotes| DB
-  H --> DB[("SQLite desk.db<br/>quotes · 15m candles · positions · decisions · lessons · watchlists")]
-  DB --> WL["09:30 watchlist<br/>relative volume · ATR · opening range"]
-  subgraph CYCLE["Claude Code session: a cycle every 10 min, 09:15-15:30"]
-    M["mark: stop · target · square-off 15:15"] --> R["review closed trades<br/>(entries blocked until done)"]
-    R --> C["Claude analyst<br/>one setup: orb15, or no trade"]
-    C --> V["Schema check"] --> E["Risk engine<br/>listed names only · 11:30 cutoff · 3 a day<br/>limits · sizing · reward:risk after charges"]
-    E --> F["Paper fill<br/>bid/ask · slippage · charges"]
-  end
-  WL --> C
-  DB <--> CYCLE
-  R -->|lesson| J["lessons table + journal/playbook.md"]
-  J -->|read before deciding| C
-  DB -->|read only| W["Dashboard 127.0.0.1:8600"]
-  Y["Yahoo feed<br/>display and alerts only"] --> W
-  U(("You")) --> W
-  U -->|halt| DB
-```
+![PaperDesk current architecture](paperdesk-architecture.svg)
 
-Prices come from the INDmoney collector, which runs without a Claude session. Kite quotes go to their own table and
-only feed `paperdesk xcheck`. Every entry is a ticket the user approves or declines; the engine re-checks every rule
-at the price when it is approved. A token manager is the only code that creates INDmoney tokens.
+The diagram is a high-level view of the current paper-only workflow. The market-data collector writes INDmoney quotes and candles to SQLite; the selection workflow validates the NIFTY 50 + NIFTY Next 50 universe before ORB15 analysis; the deterministic runner (`paperdesk auto`, one cycle a minute) or a Claude trade-loop proposes ORB15 entries or no trade; deterministic risk checks govern paper tickets and simulated fills; and durable audit rows support execution and runner diagnostics.
 
-Rules for the selection method: `docs/stock-selection.md`. Risk limits: `config.toml`.
-No component can place a real order: the package has no broker client, and the project denies the Kite order and GTT tools.
+Kite quotes are kept in a separate cross-check table and are not the strategy's primary market-data source. The dashboard reads the database. No component places a real broker order.
+
+## Key controls
+
+- **Universe coverage:** the selection gate requires 100% coverage across the configured universe. Fresh quote, today's candle, and sufficient history are required; stale quotes are reported as gaps and are not usable.
+- **Strategy rules:** ORB15 parameters and risk limits remain unchanged. Current key settings include RVOL ≥ 1.5x (fallback ≥ 0.75x), 14-session lookback, and a 0.25R max-chase limit.
+- **Paper execution:** tickets require manual approval or expire; fills and charges are simulated. Approval and fill are committed atomically, and ticket state transitions are guarded.
+- **Auditability:** decisions, ticket outcomes, positions, execution diagnostics, and runner funnel diagnostics are persisted in SQLite.
+- **Production status:** historical ORB15 replay evidence remains negative: about −0.12R per trade over one year of Kite history (152 trades, t −1.35), and no tested variant passes the gate (see [`stock-selection.md`](stock-selection.md)). The production gate has **not** passed.
+
+## Supporting documentation
+
+- Selection method: [`stock-selection.md`](stock-selection.md)
+- Risk limits: [`../config.toml`](../config.toml)
+- INDmoney feed: [`indmoney-feed.md`](indmoney-feed.md)
+- Go-live gate: [`go-live.md`](go-live.md)
 
 ## Real money: not built, not approved
-Every order would be placed by you in Zerodha, with its stop, after you accept a proposal. Before that, the paper record
-has to justify it (proposed gate in the dashboard's Gates tab). The 09:30-10:00 IST window is the one you can attend.
+
+This repository is for paper-only equity intraday workflows. It does not place broker orders and does not trade F&O. A positive paper workflow or a successful code deployment is not evidence that the strategy is production-ready.

@@ -1,0 +1,94 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="1600" height="1120" viewBox="0 0 1600 1120" role="img" aria-labelledby="title desc">
+  <title id="title">PaperDesk current paper-trading architecture</title>
+  <desc id="desc">Architecture from INDmoney market data through universe coverage, ORB15 analysis, risk checks, paper tickets and SQLite audit records. Research replay remains negative and the production gate is not passed.</desc>
+  <defs>
+    <linearGradient id="bg" x1="0" y1="0" x2="0" y2="1"><stop offset="0" stop-color="#f8fbff"/><stop offset="1" stop-color="#eaf1fb"/></linearGradient>
+    <linearGradient id="navy" x1="0" y1="0" x2="1" y2="1"><stop offset="0" stop-color="#0b376b"/><stop offset="1" stop-color="#14518d"/></linearGradient>
+    <filter id="shadow" x="-15%" y="-15%" width="130%" height="140%"><feDropShadow dx="0" dy="5" stdDeviation="7" flood-color="#183b63" flood-opacity=".13"/></filter>
+    <marker id="arrow" markerWidth="10" markerHeight="10" refX="8" refY="5" orient="auto"><path d="M0,0 L10,5 L0,10 z" fill="#245789"/></marker>
+    <marker id="greenArrow" markerWidth="10" markerHeight="10" refX="8" refY="5" orient="auto"><path d="M0,0 L10,5 L0,10 z" fill="#14856f"/></marker>
+    <marker id="redArrow" markerWidth="10" markerHeight="10" refX="8" refY="5" orient="auto"><path d="M0,0 L10,5 L0,10 z" fill="#c93636"/></marker>
+    <style>
+      .h{font:700 25px Arial,sans-serif;fill:#fff}.t{font:600 21px Arial,sans-serif;fill:#102d4d}.b{font:19px Arial,sans-serif;fill:#183653}.s{font:17px Arial,sans-serif;fill:#36536f}.tiny{font:16px Arial,sans-serif;fill:#36536f}.card{fill:#fff;stroke:#174b7e;stroke-width:3;rx:18;filter:url(#shadow)}.head{fill:url(#navy)}.line{stroke:#245789;stroke-width:5;fill:none;marker-end:url(#arrow)}.green{stroke:#14856f;stroke-width:5;fill:none;marker-end:url(#greenArrow)}.red{stroke:#c93636;stroke-width:5;fill:none;marker-end:url(#redArrow)}
+    </style>
+  </defs>
+  <rect width="1600" height="1120" fill="url(#bg)"/>
+  <rect x="70" y="28" width="1460" height="82" rx="20" fill="url(#navy)"/>
+  <text x="800" y="82" text-anchor="middle" style="font:700 39px Arial,sans-serif;fill:#fff">PaperDesk — Current Paper-Trading Architecture</text>
+
+  <!-- Main pipeline cards -->
+  <g>
+    <rect class="card" x="38" y="160" width="225" height="265"/>
+    <path class="head" d="M56 160 H245 Q263 160 263 178 V222 H38 V178 Q38 160 56 160Z"/>
+    <text class="h" x="150" y="198" text-anchor="middle">1 · MARKET DATA</text>
+    <text class="t" x="58" y="265">INDmoney feed</text>
+    <text class="b" x="58" y="300">Collector writes:</text>
+    <text class="s" x="58" y="332">• live quotes</text><text class="s" x="58" y="359">• 1-minute candles</text><text class="s" x="58" y="386">• marks / price data</text>
+
+    <rect class="card" x="305" y="160" width="270" height="265"/>
+    <path class="head" d="M323 160 H557 Q575 160 575 178 V222 H305 V178 Q305 160 323 160Z"/>
+    <text class="h" x="440" y="190" text-anchor="middle">2 · UNIVERSE &amp;</text><text class="h" x="440" y="216" text-anchor="middle">DATA QUALITY</text>
+    <text class="b" x="329" y="266">NIFTY 50 + Next 50</text>
+    <text class="s" x="329" y="300">• 14-session history</text><text class="s" x="329" y="329">• fresh quote + today candle</text><text class="s" x="329" y="358">• sufficient history</text>
+    <rect x="329" y="378" width="222" height="32" rx="9" fill="#fff0d4" stroke="#d88a17" stroke-width="2"/><text x="440" y="401" text-anchor="middle" style="font:700 17px Arial;fill:#80500b">100% COVERAGE GATE</text>
+
+    <rect class="card" x="620" y="160" width="240" height="265"/>
+    <path class="head" d="M638 160 H842 Q860 160 860 178 V222 H620 V178 Q620 160 638 160Z"/>
+    <text class="h" x="740" y="198" text-anchor="middle">3 · ANALYSIS</text>
+    <text class="t" x="644" y="267">Runner / analyst</text><text class="b" x="644" y="300">ORB15 or no trade</text>
+    <text class="s" x="644" y="340">• one setup at a time</text><text class="s" x="644" y="369">• schema validation</text><text class="s" x="644" y="398">• runner cycle: every minute</text>
+
+    <rect class="card" x="905" y="160" width="240" height="265"/>
+    <path class="head" d="M923 160 H1127 Q1145 160 1145 178 V222 H905 V178 Q905 160 923 160Z"/>
+    <text class="h" x="1025" y="198" text-anchor="middle">4 · RISK ENGINE</text>
+    <text class="t" x="929" y="267">Deterministic checks</text><text class="s" x="929" y="306">• RVOL ≥ 1.5x</text><text class="s" x="929" y="335">• fallback ≥ 0.75x</text><text class="s" x="929" y="364">• ATR / stops / chase</text><text class="s" x="929" y="393">• sizing, limits, cutoffs</text>
+
+    <rect class="card" x="1190" y="160" width="190" height="265"/>
+    <path class="head" d="M1208 160 H1362 Q1380 160 1380 178 V222 H1190 V178 Q1190 160 1208 160Z"/>
+    <text class="h" x="1285" y="190" text-anchor="middle">5 · PAPER</text><text class="h" x="1285" y="216" text-anchor="middle">EXECUTION</text>
+    <text class="s" x="1212" y="267">• simulated tickets</text><text class="s" x="1212" y="301">• manual approval</text><text class="s" x="1212" y="330">  / timeout</text><text class="s" x="1212" y="364">• simulated fills</text><text class="s" x="1212" y="393">• charges model</text>
+
+    <rect class="card" x="1420" y="160" width="150" height="265"/>
+    <path class="head" d="M1438 160 H1552 Q1570 160 1570 178 V222 H1420 V178 Q1420 160 1438 160Z"/>
+    <text class="h" x="1495" y="190" text-anchor="middle">6 · AUDIT</text><text class="h" x="1495" y="216" text-anchor="middle">&amp; DB</text>
+    <text class="s" x="1440" y="267">SQLite</text><text class="s" x="1440" y="296">desk.db</text><text class="tiny" x="1440" y="334">decisions</text><text class="tiny" x="1440" y="359">tickets</text><text class="tiny" x="1440" y="384">positions</text><text class="tiny" x="1440" y="409">diagnostics</text>
+  </g>
+  <!-- Flow arrows -->
+  <path class="line" d="M263 292 H300"/><path class="green" d="M575 292 H615"/><path class="line" d="M860 292 H900"/><path class="green" d="M1145 292 H1185"/><path class="line" d="M1380 292 H1415"/>
+
+  <!-- Coverage failure and diagnostics -->
+  <rect x="310" y="465" width="265" height="105" rx="16" fill="#fff0f0" stroke="#c93636" stroke-width="3"/>
+  <text x="442" y="505" text-anchor="middle" style="font:700 21px Arial;fill:#a52323">Coverage incomplete?</text><text x="442" y="538" text-anchor="middle" class="b">Block entries · report gaps</text>
+  <path class="red" d="M440 425 V460"/>
+  <rect x="900" y="465" width="245" height="105" rx="16" fill="#fff0f0" stroke="#c93636" stroke-width="3"/>
+  <text x="1022" y="505" text-anchor="middle" style="font:700 21px Arial;fill:#a52323">Rejected signal</text><text x="1022" y="538" text-anchor="middle" class="b">→ audit diagnostics</text>
+  <path class="red" d="M1025 425 V460"/>
+  <path class="line" d="M1495 425 V620 H1285 V650"/>
+
+  <!-- Support systems -->
+  <rect x="70" y="650" width="700" height="190" rx="18" fill="#fff" stroke="#174b7e" stroke-width="3" filter="url(#shadow)"/>
+  <rect x="70" y="650" width="700" height="48" rx="18" fill="url(#navy)"/><rect x="70" y="680" width="700" height="18" fill="url(#navy)"/>
+  <text class="h" x="420" y="682" text-anchor="middle">COLLECTOR / SUPPORT DATA</text>
+  <text class="b" x="100" y="740">Kite connector: cross-check only → separate kite_quotes table</text>
+  <text class="s" x="100" y="778">Watchlist inputs: relative volume · ATR · opening range · fresh quote validation</text>
+  <text class="s" x="100" y="812">Dashboard reads desk.db; it does not submit orders.</text>
+
+  <rect x="825" y="650" width="705" height="190" rx="18" fill="#fff" stroke="#174b7e" stroke-width="3" filter="url(#shadow)"/>
+  <rect x="825" y="650" width="705" height="48" rx="18" fill="url(#navy)"/><rect x="825" y="680" width="705" height="18" fill="url(#navy)"/>
+  <text class="h" x="1177" y="682" text-anchor="middle">DURABLE EXECUTION DIAGNOSTICS</text>
+  <text class="b" x="855" y="740">Decision audit rows + ticket status/results are the source of truth.</text>
+  <text class="s" x="855" y="778">Approval and fill are atomic; guarded ticket transitions prevent overwrites.</text>
+  <text class="s" x="855" y="812">Runner funnel diagnostics are stored separately from execution outcomes.</text>
+
+  <!-- Research / gate -->
+  <rect x="70" y="885" width="900" height="150" rx="18" fill="#fff" stroke="#174b7e" stroke-width="3" filter="url(#shadow)"/>
+  <rect x="70" y="885" width="900" height="46" rx="18" fill="url(#navy)"/><rect x="70" y="912" width="900" height="19" fill="url(#navy)"/>
+  <text class="h" x="520" y="917" text-anchor="middle">RESEARCH / HISTORICAL VALIDATION</text>
+  <text class="t" x="105" y="973">ORB15 replay stays negative: about −0.12R/trade over one year (152 trades).</text>
+  <text class="s" x="105" y="1008">Research evaluates the strategy; it does not feed orders into paper execution.</text>
+  <rect x="1040" y="885" width="490" height="150" rx="18" fill="#c93434" stroke="#9e2020" stroke-width="3" filter="url(#shadow)"/>
+  <text x="1285" y="945" text-anchor="middle" style="font:700 29px Arial;fill:#fff">PRODUCTION GATE</text><text x="1285" y="990" text-anchor="middle" style="font:700 39px Arial;fill:#fff">NOT PASSED</text>
+  <path class="red" d="M970 960 H1035"/>
+  <rect x="70" y="1060" width="1460" height="42" rx="12" fill="url(#navy)"/>
+  <text x="800" y="1089" text-anchor="middle" style="font:700 22px Arial;fill:#fff">PAPER-ONLY  ·  EQUITY INTRADAY  ·  NO F&amp;O  ·  NO LIVE BROKER EXECUTION</text>
+</svg>
