@@ -232,3 +232,23 @@ def test_illiquid_fallback_name_does_not_make_the_list(orb, clock):
     out = auto_cycle(orb)
     assert out["watchlist"] == []
     assert out["funnel"]["watchlist_rejection_reasons"].get("traded_value") == 1
+
+
+def test_funnel_counts_quote_and_breakout_signals(orb, clock):
+    auto_cycle(orb)  # build watchlist; quote is inside the range
+    quiet = auto_cycle(orb)["funnel"]["signals"]
+    assert quiet["valid_quote"] >= 1 and quiet["breakout"] == 0
+    break_quote(orb, clock)
+    out = auto_cycle(orb)["funnel"]["signals"]
+    assert out["breakout"] == 1
+    assert out["by_symbol"]["INFY"]["breakout"] == 1
+
+
+def test_funnel_counts_stale_quote_blocks(orb, clock):
+    auto_cycle(orb)
+    clock.now = clock.now.replace(minute=50)  # the stored quote is now older than max_quote_age_seconds
+    out = auto_cycle(orb)
+    assert out["blocked"]
+    signals = out["funnel"]["signals"]
+    assert signals["blocked"] == {"stale_quote": 1}
+    assert signals["breakout"] == 0

@@ -36,6 +36,8 @@ CREATE TABLE IF NOT EXISTS lessons(id INTEGER PRIMARY KEY, ts TEXT, position_id 
 CREATE TABLE IF NOT EXISTS tickets(id INTEGER PRIMARY KEY, created TEXT, cycle_id TEXT, decision TEXT, status TEXT,
   decided TEXT, result TEXT);
 CREATE TABLE IF NOT EXISTS watchlists(day TEXT PRIMARY KEY, built_at TEXT, builds INTEGER, data TEXT);
+CREATE TABLE IF NOT EXISTS signal_counts(day TEXT, symbol TEXT, kind TEXT, n INTEGER, last_ts TEXT, last_detail TEXT,
+  PRIMARY KEY(day, symbol, kind));
 """
 
 

@@ -90,7 +90,34 @@ def funnel(desk, day: str | None = None) -> dict:
         "entry_rejection_reasons": dict(sorted(entry_reasons.items())),
         "tickets": dict(sorted(tickets.items())),
         "positions": dict(sorted(positions.items())),
+        "signals": _signals(desk, day),
     }
+
+
+def _count(desk, symbol: str, kind: str, detail: str = "") -> None:
+    """Persist one runner observation (valid_quote, breakout, blocked:<reason>) so the funnel can explain a quiet day.
+    Counters, not rows: a minute loop would otherwise write hundreds of rows per name."""
+    now = desk.now()
+    desk.db.execute(
+        "INSERT INTO signal_counts(day, symbol, kind, n, last_ts, last_detail) VALUES(?,?,?,1,?,?) "
+        "ON CONFLICT(day, symbol, kind) DO UPDATE SET n=n+1, last_ts=excluded.last_ts, last_detail=excluded.last_detail",
+        (now.date().isoformat(), symbol, kind, now.isoformat(timespec="seconds"), detail[:200]))
+    desk.db.commit()
+
+
+def _signals(desk, day: str) -> dict:
+    out = {"valid_quote": 0, "breakout": 0, "blocked": {}, "by_symbol": {}}
+    for r in desk.db.execute("SELECT symbol, kind, n, last_ts, last_detail FROM signal_counts WHERE day=?", (day,)):
+        kind = r["kind"]
+        if kind.startswith("blocked:"):
+            label = kind[8:]
+            out["blocked"][label] = out["blocked"].get(label, 0) + r["n"]
+            out["by_symbol"].setdefault(r["symbol"], {})[kind] = {"n": r["n"], "last": r["last_ts"], "why": r["last_detail"]}
+        else:
+            out[kind] += r["n"]
+            out["by_symbol"].setdefault(r["symbol"], {})[kind] = r["n"]
+    out["blocked"] = dict(sorted(out["blocked"].items()))
+    return out
 
 
 def rvol_report(desk, symbol: str | None = None) -> dict:
@@ -194,12 +221,15 @@ def _auto_cycle(desk, approve_paper: bool = False) -> dict:
             quote = desk._quote(f"NSE:{symbol}")
         except Reject as e:
             out["blocked"].append({"symbol": symbol, "reason": str(e)})
+            _count(desk, symbol, f"blocked:{_category(str(e))}", str(e))
             continue
+        _count(desk, symbol, "valid_quote")
         broken = quote["ask"] > item["or_high"] if item["side"] == "BUY" else quote["bid"] < item["or_low"]
         if not broken:
             out["waiting"].append({"symbol": symbol, "reason": "opening range not broken",
                                    "range": [item["or_low"], item["or_high"]], "side": item["side"]})
             continue
+        _count(desk, symbol, "breakout", f"{item['side']} ask={quote['ask']} bid={quote['bid']}")
         cycle_id = f"auto-{now:%Y%m%d-%H%M%S}-{symbol}-{uuid.uuid4().hex[:8]}"
         decision = {
             "action": "open", "structure": "EQ", "symbol": f"NSE:{symbol}", "side": item["side"],
