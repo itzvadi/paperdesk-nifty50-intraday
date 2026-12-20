@@ -77,7 +77,8 @@ def break_range(desk, clock, bid, ask):
 
 def enter(desk):
     item = desk.watchlist()["list"][0]
-    return desk.submit({"cycle_id": "c1", "market_view": "v", "decisions": [
+    cycle = f"c{desk.db.execute('SELECT COUNT(*) FROM decisions').fetchone()[0] + 1}"  # a fresh id for each submission
+    return desk.submit({"cycle_id": cycle, "market_view": "v", "decisions": [
         {"action": "open", "structure": "EQ", "symbol": "NSE:INFY", "side": item["side"], "stop": item["stop"],
          "target": item["target"], "setup": "orb15", "rationale": "r", "invalidation": "i"}]})[0]
 
@@ -100,3 +101,62 @@ def test_the_same_quote_is_accepted_when_the_configured_limit_allows_it(orb, clo
     orb.cfg["equity"]["max_spread_pct"] = 0.05
     r = enter(orb)
     assert not any("spread" in x for x in r.get("reasons", [])), r
+
+
+# ---- every gate measures the spread the same way: (ask - bid) / midpoint
+
+def edge_quote(ask, fraction):
+    """A quote whose midpoint spread and ask-based spread straddle 0.05%: fraction 0.0004999 is over the limit by the
+    midpoint measure (0.050003%) yet under it by the old ask-based one (0.04999%); 0.0004997 is under by both."""
+    return ask * (1 - fraction), ask
+
+
+OVER, UNDER = 0.0004999, 0.0004997
+
+
+def test_the_edge_quote_really_separates_the_two_formulas():
+    bid, ask = edge_quote(1000.0, OVER)
+    assert w.spread_pct({"bid": bid, "ask": ask}) > 0.05 >= (ask - bid) / ask * 100
+    bid, ask = edge_quote(1000.0, UNDER)
+    assert w.spread_pct({"bid": bid, "ask": ask}) <= 0.05
+
+
+def test_the_watchlist_filter_uses_the_midpoint_spread():
+    bid, ask = edge_quote(1003.0, OVER)
+    over = w.assess("INFY", history(), NIFTY, {"bid": bid, "ask": ask}, TODAY)
+    assert not over["passes"] and any("spread" in x for x in over["why_not"])
+    bid, ask = edge_quote(1003.0, UNDER)
+    assert w.assess("INFY", history(), NIFTY, {"bid": bid, "ask": ask}, TODAY)["passes"]
+
+
+def test_the_illiquid_check_uses_the_midpoint_spread(desk, clock):
+    desk.cfg["selection"] = {"only_setup": None}
+    bid, ask = edge_quote(1000.0, OVER)
+    desk.ingest({"data": {"NSE:INFY": equity_quote(clock, bid, ask)}})
+    r = desk.submit({"cycle_id": "c1", "market_view": "v", "decisions": [
+        {"action": "open", "structure": "EQ", "symbol": "NSE:INFY", "side": "BUY", "stop": 990.0, "target": 1030.0,
+         "setup": "t", "rationale": "r", "invalidation": "i"}]})[0]
+    assert r["status"] == "rejected" and "illiquid" in r["reasons"][0], r
+
+
+def test_the_illiquid_check_accepts_a_quote_under_the_midpoint_limit(desk, clock):
+    desk.cfg["selection"] = {"only_setup": None}
+    bid, ask = edge_quote(1000.0, UNDER)
+    desk.ingest({"data": {"NSE:INFY": equity_quote(clock, bid, ask)}})
+    r = desk.submit({"cycle_id": "c1", "market_view": "v", "decisions": [
+        {"action": "open", "structure": "EQ", "symbol": "NSE:INFY", "side": "BUY", "stop": 990.0, "target": 1030.0,
+         "setup": "t", "rationale": "r", "invalidation": "i"}]})[0]
+    assert not any("illiquid" in x for x in r.get("reasons", [])), r
+
+
+def test_the_orb15_gate_uses_the_midpoint_spread_and_all_three_agree(orb, clock):
+    store(orb, clock)
+    quoted(orb, clock, 1002.9, 1003.1)
+    orb.build_watchlist()
+    bid, ask = edge_quote(1006.0, OVER)  # above the range high
+    break_range(orb, clock, bid, ask)
+    r = enter(orb)
+    assert r["status"] == "rejected" and "spread" in r["reasons"][0], r
+    bid, ask = edge_quote(1006.0, UNDER)
+    break_range(orb, clock, bid, ask)
+    assert not any("spread" in x or "illiquid" in x for x in enter(orb).get("reasons", []))

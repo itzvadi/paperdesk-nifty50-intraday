@@ -129,3 +129,46 @@ def test_a_late_bar_never_beats_an_in_session_touch(held, clock):
     bars(held, ("1minute", at(1, 12, 0), 1005, 1025, 1004, 1024),            # target in session
          ("1minute", at(1, 15, 30), 995, 996, 985, 986))                     # stop, backfilled after the close
     assert result(held, clock, at(1, 15, 45)) == ("closed", "target")
+
+
+# ---- a bar is evidence only once it has ENDED: an unfinished candle's high/low can still be extended
+
+def test_an_unfinished_five_minute_bar_touching_the_stop_does_not_close(held, clock):
+    bars(held, ("5minute", at(1, 12, 0), 995, 996, 985, 990))  # 12:00-12:05, looked at 12:03
+    assert result(held, clock, at(1, 12, 3))[0] == "open"
+
+
+def test_an_unfinished_fifteen_minute_bar_touching_the_target_does_not_close(held, clock):
+    bars(held, ("15minute", at(1, 12, 0), 1005, 1025, 1004, 1024))  # 12:00-12:15, looked at 12:10
+    assert result(held, clock, at(1, 12, 10))[0] == "open"
+
+
+def test_an_unfinished_one_minute_bar_does_not_close_either(held, clock):
+    bars(held, ("1minute", at(1, 12, 0), 995, 996, 985, 990))
+    assert result(held, clock, at(1, 12, 0).replace(second=30))[0] == "open"
+
+
+def test_the_same_bars_close_the_position_once_they_have_ended(held, clock):
+    bars(held, ("5minute", at(1, 12, 0), 995, 996, 985, 990))
+    assert result(held, clock, at(1, 12, 6)) == ("closed", "stop")
+
+
+def test_a_completed_fifteen_minute_bar_triggers_the_target(held, clock):
+    bars(held, ("15minute", at(1, 12, 0), 1005, 1025, 1004, 1024))
+    assert result(held, clock, at(1, 12, 16)) == ("closed", "target")
+
+
+def test_a_bar_ending_exactly_now_counts(held, clock):
+    bars(held, ("5minute", at(1, 12, 0), 995, 996, 985, 990))
+    assert result(held, clock, at(1, 12, 5)) == ("closed", "stop")  # now == bar end, to the second
+
+
+def test_a_bar_ending_one_second_from_now_does_not_count(held, clock):
+    bars(held, ("5minute", at(1, 12, 0), 995, 996, 985, 990))
+    assert result(held, clock, at(1, 12, 4).replace(second=59))[0] == "open"
+
+
+def test_an_unfinished_bar_does_not_hide_an_earlier_finished_touch(held, clock):
+    bars(held, ("1minute", at(1, 12, 0), 995, 996, 985, 986),     # finished at 12:01: the stop
+         ("15minute", at(1, 12, 0), 1005, 1025, 1004, 1024))      # unfinished at 12:10: would have been the target
+    assert result(held, clock, at(1, 12, 10)) == ("closed", "stop")

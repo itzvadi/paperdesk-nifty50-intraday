@@ -472,7 +472,7 @@ class Desk:
         value = self._traded_value_cr(q)
         if value < rules["min_traded_value_cr"]:
             raise Reject(f"traded value {value:.0f} cr today is below {rules['min_traded_value_cr']} cr")
-        if q["bid"] <= 0 or q["ask"] <= 0 or (q["ask"] - q["bid"]) / q["ask"] * 100 > rules["max_spread_pct"]:
+        if q["bid"] <= 0 or q["ask"] <= 0 or selection.spread_pct(q) > rules["max_spread_pct"]:  # same midpoint measure as the other gates
             raise Reject(f"illiquid: {d.symbol} book is one-sided or too wide")
         sign = 1 if d.side == "BUY" else -1
         exit_side = "SELL" if sign > 0 else "BUY"
@@ -560,8 +560,10 @@ class Desk:
         """A stop or target touched by a stored candle during the entry session, even if price has come back since.
 
         Only bars of that session count, and the bound is applied in SQL on epoch seconds: a bar must start at or
-        after the entry, END at or before that day's square-off (a bar ending exactly at square-off counts), and
-        must not be in the future. A candle backfilled after the square-off, or dated a later day, therefore cannot
+        after the entry, and END at or before both that day's square-off (a bar ending exactly at square-off counts)
+        and now (a bar ending exactly now counts). A bar that has started but not finished is not evidence: its high
+        and low can still be extended, so it cannot book a stop or target from extremes that have not occurred yet.
+        A candle backfilled after the square-off, or dated a later day, therefore cannot
         book a normal stop or target; such a position falls through to square_off / square_off_missed.
         Overlapping 1m/5m/15m bars are read in the order they ended (then the shorter bar first), not the order they
         started: a 1-minute bar inside a longer bar can have touched the stop before the longer bar closed.
@@ -580,7 +582,7 @@ class Desk:
         span = "CASE interval WHEN '1minute' THEN 60 WHEN '5minute' THEN 300 ELSE 900 END"
         for b in self.db.execute(
                 f"SELECT open, high, low FROM candles WHERE token=? AND interval IN {BAR_INTERVALS} "
-                f"AND {start} >= ? AND {start} + {span} <= ? AND {start} <= ? ORDER BY {start} + {span}, {span}",
+                f"AND {start} >= ? AND {start} + {span} <= ? AND {start} + {span} <= ? ORDER BY {start} + {span}, {span}",
                 (token, int(opened.timestamp()), int(cutoff.timestamp()), int(self.now().timestamp()))):
             touched_stop = b["low"] <= p["stop"] if sign > 0 else b["high"] >= p["stop"]
             if touched_stop:
