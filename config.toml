@@ -66,5 +66,5 @@ equities = [
 [equity]
 max_notional_pct = 20.0        # per position; no leverage
 min_traded_value_cr = 10       # traded so far today (volume x average price); user, 2026-12-12: was 100
-max_spread_pct = 0.10
+max_spread_pct = 0.05          # the one spread limit: watchlist filter, orb15 entry gate and illiquid check all read it (was 0.10 here and 0.05 hardcoded in the watchlist; the effective orb15 limit is unchanged)
 max_cost_r = 0.25              # round-trip charges must be under a quarter of the planned risk

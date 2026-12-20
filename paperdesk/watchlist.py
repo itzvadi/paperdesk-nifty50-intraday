@@ -4,6 +4,9 @@ All inputs are Kite data already in the desk database. The filter values are the
 """
 from datetime import date
 
+# max_spread_pct is the DEFAULT for callers that have no config (replay, research scripts). The desk never uses it:
+# it passes [equity] max_spread_pct from config.toml, the single source for the watchlist filter, the orb15 entry
+# gate and the illiquid check. tests/test_spread_source.py keeps this default equal to the checked-in config.
 RULES = {"min_rvol": 1.5, "max_spread_pct": 0.05, "min_atr_pct": 1.2, "min_stop_pct": 0.3, "max_stop_pct": 1.0,
          "min_value_cr": 15, "atr_fraction": 0.25, "target_r": 2.0, "size": 6, "min_sessions": 10, "lookback": 14,
          "build_after": "09:30", "refresh_after": "10:30", "no_entry_after": "11:30", "max_per_day": 3,
@@ -52,8 +55,12 @@ def _history(earlier: list[tuple[str, list[dict]]]) -> tuple[list[tuple[str, flo
     return valid, skipped
 
 
-def assess(symbol: str, bars: list[dict], nifty: list[dict], quote: dict | None, today: date) -> dict:
-    """One stock's numbers and every reason it fails. ``rvol_diag`` explains exactly how RVOL was formed."""
+def assess(symbol: str, bars: list[dict], nifty: list[dict], quote: dict | None, today: date,
+           max_spread_pct: float | None = None) -> dict:
+    """One stock's numbers and every reason it fails. ``rvol_diag`` explains exactly how RVOL was formed.
+
+    ``max_spread_pct`` is the spread limit; the desk passes the configured one, callers without config get the default."""
+    spread_limit = RULES["max_spread_pct"] if max_spread_pct is None else max_spread_pct
     out = {"symbol": symbol, "rvol": 0.0, "side": None, "passes": False, "why_not": []}
     by_day, why = sessions(bars), out["why_not"]
     now = _opening(by_day.get(today.isoformat(), []))
@@ -114,8 +121,7 @@ def assess(symbol: str, bars: list[dict], nifty: list[dict], quote: dict | None,
     else:
         spread = spread_pct(quote)
         out["spread_pct"] = round(spread, 3)
-        check("spread_pct", spread, RULES["max_spread_pct"], "<=",
-              f"spread {spread:.4f}% is too wide (max {RULES['max_spread_pct']}%)")
+        check("spread_pct", spread, spread_limit, "<=", f"spread {spread:.4f}% is too wide (max {spread_limit:g}%)")
     up, down = now["close"] > now["open"], now["close"] < now["open"]
     if not up and not down:
         why.append("first candle has no direction")
