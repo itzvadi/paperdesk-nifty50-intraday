@@ -104,9 +104,9 @@ And every minute from 09:31 to 15:20 IST (or install the launchd jobs below):
 .venv/bin/paperdesk funnel                  # after the close: why it traded or did not
 ```
 
-To make it weekday-automatic, install the four launchd templates in `docs/launchd/`
-(history 09:00, collector 09:05, opening history-sync 09:31, auto every minute with a session-time gate). Replace
-`__PAPERDESK_DIR__` with the absolute checkout path first:
+To make it weekday-automatic, install the five launchd templates in `docs/launchd/`
+(history 09:00, collector 09:05, opening history-sync 09:31, auto every minute with a session-time gate, and the
+after-close funnel at 15:40). Replace `__PAPERDESK_DIR__` with the absolute checkout path first:
 
 ```bash
 for f in docs/launchd/com.paperdesk.*.plist; do
@@ -115,6 +115,15 @@ for f in docs/launchd/com.paperdesk.*.plist; do
 done
 launchctl list | grep paperdesk
 ```
+
+**Funnel job.** `com.paperdesk.funnel` runs `scripts/paperdesk-funnel.sh` at 15:40 on weekdays and writes
+`logs/funnel-YYYY-MM-DD.txt` (IST date) with the output of `paperdesk funnel`, so the day's answer is waiting after the
+close. It only runs `paperdesk funnel`: no order, no approval, no decision (as always, that command first times out stale
+pending tickets). It writes nothing at weekends. On an NSE holiday listed in `config.toml` it writes a one-line note
+instead (no session, so no funnel; a missing watchlist would otherwise look like a failure). If the funnel command fails,
+the file starts with `FUNNEL FAILED (exit N)` followed by the error and the job exits non-zero (also in `logs/launchd.err.log`).
+launchd fires calendar jobs on the Mac's own clock, so keep the Mac's time zone on IST; the script itself dates the file by IST.
+Nothing is installed by this repository: these are templates.
 
 The Mac must still be awake and online for the session (`caffeinate -dims`, lid open or
 clamshell on power). launchd cannot run jobs while the Mac is asleep; a slept-through
@@ -127,7 +136,7 @@ The 09:00 history sync cannot contain today's 09:15 candle, and the collector st
 still missing for most assessed names, the build refuses to freeze an empty list and
 the next minute's cycle retries.
 
-Only install the four `docs/launchd/` templates. The legacy
+Only install the five `docs/launchd/` templates. The legacy
 `ops/com.paperdesk.collector.plist` is deprecated and must not be installed, or two
 collectors will run.
 
