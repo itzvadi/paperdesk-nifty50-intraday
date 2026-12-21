@@ -1,0 +1,42 @@
+diff --git a/paperdesk/watchlist.py b/paperdesk/watchlist.py
+index 74bc0d9..2d71f15 100644
+--- a/paperdesk/watchlist.py
++++ b/paperdesk/watchlist.py
+@@ -114,10 +114,12 @@ def assess(symbol: str, bars: list[dict], nifty: list[dict], quote: dict | None,
+           f"ATR {raw['atr_pct']:.3f}% is too quiet (needs {RULES['min_atr_pct']}%)")
+     check("value_cr", raw["value_cr"], RULES["min_value_cr"], ">=",
+           f"traded value {raw['value_cr']:.2f} cr is too small (needs {RULES['min_value_cr']} cr)")
+-    if quote and quote.get("book") == "last":
+-        out["spread_pct"] = None  # no order book yet (bid = ask = last): the engine checks the spread at entry
+-    elif not quote or quote["bid"] <= 0 or quote["ask"] <= 0:
+-        why.append("spread unknown: no bid/ask")
++    if not quote or quote.get("book") == "last" or quote["bid"] <= 0 or quote["ask"] <= 0:
++        # No usable order book at list time (collector has not published one, the quote is stale, or bid = ask = last).
++        # The list does not judge what it cannot see: the engine's entry gates require a real book and the configured
++        # spread limit before any fill, so nothing is loosened there. Recorded so the deferral is visible.
++        out["spread_pct"] = None
++        diag["spread_deferred"] = True
+     else:
+         spread = spread_pct(quote)
+         out["spread_pct"] = round(spread, 3)
+diff --git a/tests/test_watchlist.py b/tests/test_watchlist.py
+index 3f68ac4..046b293 100644
+--- a/tests/test_watchlist.py
++++ b/tests/test_watchlist.py
+@@ -199,3 +199,16 @@ def test_orb15_entry_applies_the_list_spread_limit_to_the_real_book(orb, clock):
+     # 0.08% wide: inside the engine's general 0.10% limit, outside the watchlist's 0.05%
+     r = go(orb, clock, bid=1004.0, ask=1004.8)
+     assert r["status"] == "rejected" and "spread" in r["reasons"][0]
++
++
++@pytest.mark.parametrize("quote", [None, {"bid": 0.0, "ask": 0.0}, {"bid": 1003.0, "ask": 1003.0, "book": "last"}])
++def test_spread_is_deferred_to_the_entry_gate_when_there_is_no_usable_book(quote):
++    """A missing, stale or book-less quote must not remove a name from the list: the entry gates re-check the spread."""
++    r = w.assess("INFY", history(), NIFTY, quote, TODAY)
++    assert not any("spread" in why for why in r["why_not"])
++    assert r["spread_pct"] is None and r["rvol_diag"]["spread_deferred"] is True
++
++
++def test_a_real_wide_book_is_still_rejected_at_list_time():
++    r = w.assess("INFY", history(), NIFTY, {"bid": 1000.0, "ask": 1004.0}, TODAY)
++    assert any("spread" in why and "too wide" in why for why in r["why_not"])

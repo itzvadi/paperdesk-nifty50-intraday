@@ -1,0 +1,148 @@
+{
+ "2026-12-02": {
+  "live_assessed": 50,
+  "recomputed": 50,
+  "live_listed": [],
+  "replay_listed": [],
+  "value_mismatch_names": [
+   "ASIANPAINT",
+   "BEL",
+   "TITAN",
+   "BAJAJ-AUTO",
+   "CIPLA",
+   "TATASTEEL",
+   "EICHERMOT",
+   "BAJAJFINSV",
+   "HINDALCO",
+   "NTPC",
+   "MARUTI",
+   "TRENT",
+   "TCS",
+   "M&M",
+   "NESTLEIND",
+   "RELIANCE",
+   "TECHM",
+   "APOLLOHOSP",
+   "JSWSTEEL",
+   "LT",
+   "JIOFIN",
+   "COALINDIA",
+   "TATACONSUM",
+   "HCLTECH",
+   "ONGC",
+   "SHRIRAMFIN",
+   "GRASIM",
+   "ULTRACEMCO",
+   "ICICIBANK",
+   "INFY",
+   "INDIGO",
+   "POWERGRID",
+   "BHARTIARTL",
+   "SUNPHARMA",
+   "HINDUNILVR",
+   "KOTAKBANK",
+   "ETERNAL",
+   "ADANIENT",
+   "BSE",
+   "BAJFINANCE",
+   "HDFCBANK",
+   "SBILIFE",
+   "AXISBANK",
+   "HDFCLIFE",
+   "ITC",
+   "MAXHEALTH",
+   "TMPV",
+   "ADANIPORTS",
+   "SBIN"
+  ]
+ },
+ "2026-12-03": {
+  "live_assessed": 50,
+  "recomputed": 50,
+  "live_listed": [],
+  "replay_listed": [],
+  "value_mismatch_names": []
+ },
+ "2026-12-04": {
+  "live_assessed": 50,
+  "recomputed": 50,
+  "live_listed": [],
+  "replay_listed": [],
+  "value_mismatch_names": []
+ },
+ "2026-12-08": {
+  "live_assessed": 50,
+  "recomputed": 50,
+  "live_listed": [
+   "POWERGRID"
+  ],
+  "replay_listed": [
+   "POWERGRID"
+  ],
+  "value_mismatch_names": []
+ },
+ "2026-12-09": {
+  "live_assessed": 50,
+  "recomputed": 50,
+  "live_listed": [],
+  "replay_listed": [],
+  "value_mismatch_names": []
+ },
+ "2026-12-10": {
+  "live_assessed": 50,
+  "recomputed": 50,
+  "live_listed": [
+   "COALINDIA"
+  ],
+  "replay_listed": [
+   "COALINDIA"
+  ],
+  "value_mismatch_names": []
+ },
+ "2026-12-11": {
+  "live_assessed": 100,
+  "recomputed": 100,
+  "live_listed": [],
+  "replay_listed": [],
+  "value_mismatch_names": []
+ },
+ "2026-12-14": {
+  "live_assessed": 100,
+  "recomputed": 100,
+  "live_listed": [],
+  "replay_listed": [],
+  "value_mismatch_names": []
+ },
+ "2026-12-15": {
+  "live_assessed": 100,
+  "recomputed": 100,
+  "live_listed": [
+   "TORNTPHARM",
+   "LT"
+  ],
+  "replay_listed": [
+   "TORNTPHARM",
+   "LT"
+  ],
+  "value_mismatch_names": []
+ },
+ "2026-12-17": {
+  "live_assessed": 50,
+  "recomputed": 50,
+  "live_listed": [],
+  "replay_listed": [],
+  "value_mismatch_names": []
+ },
+ "2026-12-18": {
+  "live_assessed": 100,
+  "recomputed": 100,
+  "live_listed": [
+   "ZYDUSLIFE"
+  ],
+  "replay_listed": [
+   "ZYDUSLIFE"
+  ],
+  "value_mismatch_names": []
+ },
+ "pass_flag_differences_values_equal": []
+}

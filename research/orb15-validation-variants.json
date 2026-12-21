@@ -1,0 +1,610 @@
+{
+ "preregistration_commit": "10c506a5405790ef452eb4b51713d6e453171ecd 2026-12-21T11:42:28+05:30",
+ "variants": {
+  "baseline": {
+   "overrides": {},
+   "start": "09:30",
+   "blocks": {
+    "2024H2": {
+     "trades": 80,
+     "avg_r": -0.167,
+     "net_rs": -16447
+    },
+    "2025H1": {
+     "trades": 111,
+     "avg_r": -0.21,
+     "net_rs": -35041
+    },
+    "2025H2": {
+     "trades": 162,
+     "avg_r": -0.206,
+     "net_rs": -46028
+    },
+    "2026H1": {
+     "trades": 105,
+     "avg_r": -0.143,
+     "net_rs": -25942
+    },
+    "2026H2": {
+     "trades": 76,
+     "avg_r": -0.071,
+     "net_rs": -8321
+    }
+   },
+   "funnel_sequential_name_days": {
+    "assessed": 27684,
+    "rvol": 4524,
+    "value": 4316,
+    "atr": 4260,
+    "direction": 3890,
+    "stop": 790
+   },
+   "dev": {
+    "trades": 353,
+    "avg_r": -0.1987,
+    "se_naive": 0.0557,
+    "t_naive": -3.57,
+    "se_cluster": 0.0576,
+    "t_cluster": -3.45,
+    "ci95_cluster": [
+     -0.312,
+     -0.086
+    ],
+    "ci99_cluster": [
+     -0.347,
+     -0.05
+    ],
+    "ci95_bootstrap": [
+     -0.311,
+     -0.084
+    ],
+    "win_pct": 38.8,
+    "net_rs": -97516,
+    "profit_factor": 0.676,
+    "max_dd_rs": 107594,
+    "max_dd_pct_capital": 10.76,
+    "max_dd_r": 75.2,
+    "worst_week_rs": -8076,
+    "trades_per_month": 22.53,
+    "trade_days": 210,
+    "list_rate_pct": 73.6
+   },
+   "holdout": {
+    "trades": 181,
+    "avg_r": -0.1127,
+    "se_naive": 0.0831,
+    "t_naive": -1.36,
+    "se_cluster": 0.083,
+    "t_cluster": -1.36,
+    "ci95_cluster": [
+     -0.275,
+     0.05
+    ],
+    "ci99_cluster": [
+     -0.327,
+     0.101
+    ],
+    "ci95_bootstrap": [
+     -0.277,
+     0.05
+    ],
+    "win_pct": 46.4,
+    "net_rs": -34263,
+    "profit_factor": 0.792,
+    "max_dd_rs": 48760,
+    "max_dd_pct_capital": 4.88,
+    "max_dd_r": 28.7,
+    "worst_week_rs": -9510,
+    "trades_per_month": 15.56,
+    "trade_days": 116,
+    "list_rate_pct": 59.2
+   },
+   "gate": {
+    "dev": {
+     "G1_dev_expectancy_gt_0": false,
+     "G1_dev_ci95_lower_gt_0": false,
+     "G2_dev_profit_factor_gt_1": false,
+     "G3_dev_drawdown_within_budget": false,
+     "G4_dev_min_trades_300": true,
+     "G5_dev_blocks_positive_2_of_3": false
+    },
+    "dev_pass": false,
+    "holdout": {
+     "H1_expectancy_gt_0": false,
+     "H1_ci95_lower_gt_0": false,
+     "H1_ci99_lower_gt_0_bonferroni": false,
+     "H2_profit_factor_gt_1": false,
+     "H3_drawdown_within_budget": true,
+     "H4_min_trades_100": true,
+     "H5_both_holdout_halves_positive": false
+    },
+    "holdout_pass": false,
+    "pass": false
+   },
+   "full": {
+    "trades": 534,
+    "avg_r": -0.1696,
+    "se_naive": 0.0464,
+    "t_naive": -3.66,
+    "se_cluster": 0.0473,
+    "t_cluster": -3.58,
+    "ci95_cluster": [
+     -0.262,
+     -0.077
+    ],
+    "ci99_cluster": [
+     -0.292,
+     -0.048
+    ],
+    "ci95_bootstrap": [
+     -0.262,
+     -0.077
+    ],
+    "win_pct": 41.4,
+    "net_rs": -131779,
+    "profit_factor": 0.717,
+    "max_dd_rs": 153099,
+    "max_dd_pct_capital": 15.31,
+    "max_dd_r": 102.5,
+    "worst_week_rs": -9510,
+    "trades_per_month": 19.54,
+    "trade_days": 326,
+    "list_rate_pct": 67.5
+   }
+  },
+  "RVOL-A": {
+   "overrides": {
+    "min_rvol": 1.2
+   },
+   "start": "09:30",
+   "blocks": {
+    "2024H2": {
+     "trades": 126,
+     "avg_r": -0.172,
+     "net_rs": -29921
+    },
+    "2025H1": {
+     "trades": 190,
+     "avg_r": -0.244,
+     "net_rs": -70773
+    },
+    "2025H2": {
+     "trades": 244,
+     "avg_r": -0.19,
+     "net_rs": -61033
+    },
+    "2026H1": {
+     "trades": 164,
+     "avg_r": -0.023,
+     "net_rs": -8882
+    },
+    "2026H2": {
+     "trades": 126,
+     "avg_r": -0.11,
+     "net_rs": -19289
+    }
+   },
+   "funnel_sequential_name_days": {
+    "assessed": 27684,
+    "rvol": 6851,
+    "value": 6315,
+    "atr": 6222,
+    "direction": 5628,
+    "stop": 1385
+   },
+   "dev": {
+    "trades": 560,
+    "avg_r": -0.2045,
+    "se_naive": 0.0446,
+    "t_naive": -4.59,
+    "se_cluster": 0.0443,
+    "t_cluster": -4.62,
+    "ci95_cluster": [
+     -0.291,
+     -0.118
+    ],
+    "ci99_cluster": [
+     -0.319,
+     -0.09
+    ],
+    "ci95_bootstrap": [
+     -0.291,
+     -0.119
+    ],
+    "win_pct": 38.2,
+    "net_rs": -161727,
+    "profit_factor": 0.661,
+    "max_dd_rs": 171640,
+    "max_dd_pct_capital": 17.16,
+    "max_dd_r": 118.86,
+    "worst_week_rs": -11175,
+    "trades_per_month": 35.73,
+    "trade_days": 254,
+    "list_rate_pct": 86.5
+   },
+   "holdout": "sealed: variant failed the development gate, so the holdout was never evaluated",
+   "gate": {
+    "dev": {
+     "G1_dev_expectancy_gt_0": false,
+     "G1_dev_ci95_lower_gt_0": false,
+     "G2_dev_profit_factor_gt_1": false,
+     "G3_dev_drawdown_within_budget": false,
+     "G4_dev_min_trades_300": true,
+     "G5_dev_blocks_positive_2_of_3": false
+    },
+    "dev_pass": false,
+    "pass": false
+   },
+   "full": {
+    "trades": 850,
+    "avg_r": -0.1554,
+    "se_naive": 0.0368,
+    "t_naive": -4.23,
+    "se_cluster": 0.0365,
+    "t_cluster": -4.26,
+    "ci95_cluster": [
+     -0.227,
+     -0.084
+    ],
+    "ci99_cluster": [
+     -0.249,
+     -0.061
+    ],
+    "ci95_bootstrap": [
+     -0.226,
+     -0.084
+    ],
+    "win_pct": 41.3,
+    "net_rs": -189897,
+    "profit_factor": 0.735,
+    "max_dd_rs": 206707,
+    "max_dd_pct_capital": 20.67,
+    "max_dd_r": 139.9,
+    "worst_week_rs": -11175,
+    "trades_per_month": 31.1,
+    "trade_days": 418,
+    "list_rate_pct": 82.9
+   }
+  },
+  "RVOL-B": {
+   "overrides": {
+    "min_rvol": 1.0
+   },
+   "start": "09:30",
+   "blocks": {
+    "2024H2": {
+     "trades": 165,
+     "avg_r": -0.2,
+     "net_rs": -48247
+    },
+    "2025H1": {
+     "trades": 255,
+     "avg_r": -0.287,
+     "net_rs": -111436
+    },
+    "2025H2": {
+     "trades": 305,
+     "avg_r": -0.185,
+     "net_rs": -68467
+    },
+    "2026H1": {
+     "trades": 209,
+     "avg_r": -0.028,
+     "net_rs": -12877
+    },
+    "2026H2": {
+     "trades": 176,
+     "avg_r": -0.151,
+     "net_rs": -38824
+    }
+   },
+   "funnel_sequential_name_days": {
+    "assessed": 27684,
+    "rvol": 9257,
+    "value": 8290,
+    "atr": 8168,
+    "direction": 7343,
+    "stop": 2086
+   },
+   "dev": {
+    "trades": 725,
+    "avg_r": -0.2242,
+    "se_naive": 0.0395,
+    "t_naive": -5.68,
+    "se_cluster": 0.0403,
+    "t_cluster": -5.57,
+    "ci95_cluster": [
+     -0.303,
+     -0.145
+    ],
+    "ci99_cluster": [
+     -0.328,
+     -0.12
+    ],
+    "ci95_bootstrap": [
+     -0.302,
+     -0.145
+    ],
+    "win_pct": 37.8,
+    "net_rs": -228151,
+    "profit_factor": 0.643,
+    "max_dd_rs": 240718,
+    "max_dd_pct_capital": 24.07,
+    "max_dd_r": 168.52,
+    "worst_week_rs": -16174,
+    "trades_per_month": 46.26,
+    "trade_days": 295,
+    "list_rate_pct": 93.3
+   },
+   "holdout": "sealed: variant failed the development gate, so the holdout was never evaluated",
+   "gate": {
+    "dev": {
+     "G1_dev_expectancy_gt_0": false,
+     "G1_dev_ci95_lower_gt_0": false,
+     "G2_dev_profit_factor_gt_1": false,
+     "G3_dev_drawdown_within_budget": false,
+     "G4_dev_min_trades_300": true,
+     "G5_dev_blocks_positive_2_of_3": false
+    },
+    "dev_pass": false,
+    "pass": false
+   },
+   "full": {
+    "trades": 1110,
+    "avg_r": -0.1756,
+    "se_naive": 0.0325,
+    "t_naive": -5.4,
+    "se_cluster": 0.0332,
+    "t_cluster": -5.29,
+    "ci95_cluster": [
+     -0.241,
+     -0.11
+    ],
+    "ci99_cluster": [
+     -0.261,
+     -0.09
+    ],
+    "ci95_bootstrap": [
+     -0.241,
+     -0.109
+    ],
+    "win_pct": 40.5,
+    "net_rs": -279852,
+    "profit_factor": 0.712,
+    "max_dd_rs": 288853,
+    "max_dd_pct_capital": 28.89,
+    "max_dd_r": 198.39,
+    "worst_week_rs": -16174,
+    "trades_per_month": 40.61,
+    "trade_days": 490,
+    "list_rate_pct": 91.2
+   }
+  },
+  "Stop-A": {
+   "overrides": {
+    "max_stop_pct": 1.5
+   },
+   "start": "09:30",
+   "blocks": {
+    "2024H2": {
+     "trades": 143,
+     "avg_r": 0.001,
+     "net_rs": 8534
+    },
+    "2025H1": {
+     "trades": 219,
+     "avg_r": -0.144,
+     "net_rs": -61837
+    },
+    "2025H2": {
+     "trades": 266,
+     "avg_r": -0.143,
+     "net_rs": -59631
+    },
+    "2026H1": {
+     "trades": 214,
+     "avg_r": -0.086,
+     "net_rs": -47276
+    },
+    "2026H2": {
+     "trades": 191,
+     "avg_r": -0.065,
+     "net_rs": -28887
+    }
+   },
+   "funnel_sequential_name_days": {
+    "assessed": 27684,
+    "rvol": 4524,
+    "value": 4316,
+    "atr": 4260,
+    "direction": 3890,
+    "stop": 1984
+   },
+   "dev": {
+    "trades": 628,
+    "avg_r": -0.1107,
+    "se_naive": 0.0398,
+    "t_naive": -2.78,
+    "se_cluster": 0.0389,
+    "t_cluster": -2.84,
+    "ci95_cluster": [
+     -0.187,
+     -0.034
+    ],
+    "ci99_cluster": [
+     -0.211,
+     -0.01
+    ],
+    "ci95_bootstrap": [
+     -0.185,
+     -0.033
+    ],
+    "win_pct": 42.5,
+    "net_rs": -112934,
+    "profit_factor": 0.807,
+    "max_dd_rs": 142730,
+    "max_dd_pct_capital": 14.27,
+    "max_dd_r": 79.97,
+    "worst_week_rs": -13998,
+    "trades_per_month": 40.07,
+    "trade_days": 283,
+    "list_rate_pct": 93.3
+   },
+   "holdout": "sealed: variant failed the development gate, so the holdout was never evaluated",
+   "gate": {
+    "dev": {
+     "G1_dev_expectancy_gt_0": false,
+     "G1_dev_ci95_lower_gt_0": false,
+     "G2_dev_profit_factor_gt_1": false,
+     "G3_dev_drawdown_within_budget": false,
+     "G4_dev_min_trades_300": true,
+     "G5_dev_blocks_positive_2_of_3": false
+    },
+    "dev_pass": false,
+    "pass": false
+   },
+   "full": {
+    "trades": 1033,
+    "avg_r": -0.0971,
+    "se_naive": 0.0312,
+    "t_naive": -3.11,
+    "se_cluster": 0.0303,
+    "t_cluster": -3.21,
+    "ci95_cluster": [
+     -0.156,
+     -0.038
+    ],
+    "ci99_cluster": [
+     -0.175,
+     -0.019
+    ],
+    "ci95_bootstrap": [
+     -0.154,
+     -0.04
+    ],
+    "win_pct": 43.1,
+    "net_rs": -189098,
+    "profit_factor": 0.811,
+    "max_dd_rs": 227063,
+    "max_dd_pct_capital": 22.71,
+    "max_dd_r": 115.49,
+    "worst_week_rs": -13998,
+    "trades_per_month": 37.79,
+    "trade_days": 469,
+    "list_rate_pct": 90.5
+   }
+  },
+  "Timing-L": {
+   "overrides": {},
+   "start": "10:30",
+   "blocks": {
+    "2024H2": {
+     "trades": 64,
+     "avg_r": -0.111,
+     "net_rs": -10277
+    },
+    "2025H1": {
+     "trades": 84,
+     "avg_r": -0.303,
+     "net_rs": -39906
+    },
+    "2025H2": {
+     "trades": 119,
+     "avg_r": -0.128,
+     "net_rs": -25390
+    },
+    "2026H1": {
+     "trades": 83,
+     "avg_r": -0.112,
+     "net_rs": -16102
+    },
+    "2026H2": {
+     "trades": 63,
+     "avg_r": -0.147,
+     "net_rs": -15112
+    }
+   },
+   "funnel_sequential_name_days": {
+    "assessed": 27684,
+    "rvol": 4524,
+    "value": 4316,
+    "atr": 4260,
+    "direction": 3890,
+    "stop": 790
+   },
+   "dev": {
+    "trades": 267,
+    "avg_r": -0.1789,
+    "se_naive": 0.0573,
+    "t_naive": -3.12,
+    "se_cluster": 0.059,
+    "t_cluster": -3.03,
+    "ci95_cluster": [
+     -0.295,
+     -0.063
+    ],
+    "ci99_cluster": [
+     -0.331,
+     -0.027
+    ],
+    "ci95_bootstrap": [
+     -0.294,
+     -0.069
+    ],
+    "win_pct": 42.7,
+    "net_rs": -75573,
+    "profit_factor": 0.611,
+    "max_dd_rs": 80582,
+    "max_dd_pct_capital": 8.06,
+    "max_dd_r": 50.87,
+    "worst_week_rs": -7217,
+    "trades_per_month": 17.04,
+    "trade_days": 176,
+    "list_rate_pct": 73.6
+   },
+   "holdout": "sealed: variant failed the development gate, so the holdout was never evaluated",
+   "gate": {
+    "dev": {
+     "G1_dev_expectancy_gt_0": false,
+     "G1_dev_ci95_lower_gt_0": false,
+     "G2_dev_profit_factor_gt_1": false,
+     "G3_dev_drawdown_within_budget": true,
+     "G4_dev_min_trades_300": false,
+     "G5_dev_blocks_positive_2_of_3": false
+    },
+    "dev_pass": false,
+    "pass": false
+   },
+   "full": {
+    "trades": 413,
+    "avg_r": -0.1605,
+    "se_naive": 0.0478,
+    "t_naive": -3.36,
+    "se_cluster": 0.0489,
+    "t_cluster": -3.28,
+    "ci95_cluster": [
+     -0.256,
+     -0.065
+    ],
+    "ci99_cluster": [
+     -0.287,
+     -0.035
+    ],
+    "ci95_bootstrap": [
+     -0.257,
+     -0.065
+    ],
+    "win_pct": 44.8,
+    "net_rs": -106787,
+    "profit_factor": 0.66,
+    "max_dd_rs": 118065,
+    "max_dd_pct_capital": 11.81,
+    "max_dd_r": 73.37,
+    "worst_week_rs": -10279,
+    "trades_per_month": 15.11,
+    "trade_days": 282,
+    "list_rate_pct": 67.5
+   }
+  }
+ }
+}
